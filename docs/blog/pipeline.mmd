@@ -9,7 +9,7 @@ flowchart LR
     end
     rust -->|wac plug| C[composed<br/>component]
     C -->|meld fuse| F[one core<br/>module]
-    C -.-> WT[Wasmtime<br/>host test]
+    C -.-> WT[Wasmtime<br/>host test and<br/>Pulley on the board]
     F -->|synth compile| O[Thumb-2<br/>object]
     F -.-> WI[wasmi<br/>on the board]
     O -->|linked| E[Embassy firmware<br/>STM32F429]
