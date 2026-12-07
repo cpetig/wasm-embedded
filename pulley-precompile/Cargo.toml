@@ -1,0 +1,14 @@
+[package]
+name = "pulley-precompile"
+description = "Precompiles the composed component to Pulley bytecode (pulley32) for the firmware"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# Own workspace: it needs the same Wasmtime source as the firmware (the local checkout), which
+# must not meet crates/difftest's crates.io Wasmtime in one lockfile.
+[workspace]
+
+[dependencies]
+wasmtime = { path = "../../wasmtime/crates/wasmtime", default-features = false, features = ["cranelift", "pulley", "component-model", "runtime", "std"] }

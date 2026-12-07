@@ -27,6 +27,13 @@ pub struct Interp {
 
 impl Interp {
     pub fn new() -> Result<Self, wasmi::Error> {
+        if cfg!(feature = "wasmi-in-sdram") {
+            return crate::heap::in_sdram(Self::new_here);
+        }
+        Self::new_here()
+    }
+
+    fn new_here() -> Result<Self, wasmi::Error> {
         let mut config = Config::default();
         // Translate everything up front so no call pays for lazy compilation.
         config.compilation_mode(CompilationMode::Eager);
@@ -55,6 +62,13 @@ impl Interp {
 
     /// Fresh instance (new store, new linear memory); the compiled module is kept.
     pub fn reset(&mut self) -> Result<(), wasmi::Error> {
+        if cfg!(feature = "wasmi-in-sdram") {
+            return crate::heap::in_sdram(|| self.reset_here());
+        }
+        self.reset_here()
+    }
+
+    fn reset_here(&mut self) -> Result<(), wasmi::Error> {
         // Replacing the store drops the old instance and its 64 KiB memory first.
         self.store = Store::new(&self.engine, ());
         self.exports = Self::instantiate(&self.engine, &self.module, &mut self.store)?;

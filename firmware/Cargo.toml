@@ -24,12 +24,25 @@ heapless = { version = "0.9", default-features = false }
 # SDRAM timing definition for the board's IS42S16400J (framebuffers live in SDRAM).
 stm32-fmc = "0.4.0"
 # The interpreter baseline: the *same* monitors.wasm, interpreted.
-wasmi = { version = "2.0.5", default-features = false, features = ["stable", "validate", "auto-dispatch"] }
+wasmi = { version = "2.0.5", default-features = false, features = ["stable", "validate", "auto-dispatch"], optional = true }
+# The component runtime baseline: the composed component, precompiled to Pulley bytecode on the
+# host (pulley-precompile/). Must be the same Wasmtime source as pulley-precompile: the local
+# checkout next to this repository.
+wasmtime = { path = "../../wasmtime/crates/wasmtime", default-features = false, features = ["runtime", "component-model", "pulley"], optional = true }
 embedded-alloc = "0.7.0"
+critical-section = "1"
 
 # The *same* verified logic, compiled natively: the reference for the on-target
 # differential check and the cycle-count comparison.
 monitors-core = { path = "../crates/monitors-core" }
+
+[features]
+default = ["wasmi", "wasmtime"]
+wasmi = ["dep:wasmi"]
+wasmtime = ["dep:wasmtime"]
+# Measurement only: give wasmi the SDRAM heap Wasmtime has to use, to separate the cost of the
+# slower external memory from the cost of the engine.
+wasmi-in-sdram = ["wasmi"]
 
 [build-dependencies]
 wasmparser = "0.264"

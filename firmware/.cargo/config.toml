@@ -2,6 +2,9 @@
 # STM32F429I-DISC1 (STM32F429ZIT6) through the on-board ST-LINK/V2-1.
 # --connect-under-reset: a plain SWD attach fails on this board (JtagNoDeviceConnected), even with this firmware.
 runner = "probe-rs run --chip STM32F429ZITx --connect-under-reset"
+# Drops the SIMD opcodes from Wasmtime's Pulley interpreter (wasm SIMD is off in
+# src/pulley_config.rs, so the bytecode never uses them).
+rustflags = ["--cfg", "pulley_disable_interp_simd"]
 
 [build]
 target = "thumbv7em-none-eabihf"

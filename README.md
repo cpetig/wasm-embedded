@@ -46,12 +46,17 @@ flowchart LR
 | `wit/monitors.wit` | The four scalar interfaces (`temp`, `door`, `alert`, `monitors`) and the component worlds. |
 | `components/{temp,door,alert,hub}` | The components (wit-bindgen, `no_std`), built for `wasm32-wasip2`, so rustc emits components directly; they import nothing from WASI. Each `build.rs` sets the shadow-stack size and keeps relocations for meld. `components/rt` holds the shared panic handler and a refusing allocator. |
 | `crates/monitors-wasm` | The same code as one plain core module (`MODULE=single`), for comparison. |
-| `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. `src/interp.rs` runs the same module in wasmi. `src/display.rs` drives the LCD (ILI9341 + LTDC, double-buffered 8-bit palette, framebuffers in SDRAM via `src/sdram.rs`); `src/dashboard.rs` draws it. |
+| `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. `src/interp.rs` runs the same module in wasmi (feature `wasmi`). `src/pulley.rs` runs the composed component in Wasmtime's Pulley interpreter (feature `wasmtime`, configuration in `src/pulley_config.rs`). `src/heap.rs` provides an SRAM heap for wasmi and an SDRAM heap for Wasmtime. `src/display.rs` drives the LCD (ILI9341 + LTDC, double-buffered 8-bit palette, framebuffers in SDRAM via `src/sdram.rs`); `src/dashboard.rs` draws it. |
+| `pulley-precompile/` | Host tool (own workspace): compiles `build/cm/composed.wasm` to `build/monitors.pulley32.cwasm` with the firmware's Wasmtime configuration. |
 | `scripts/setup.sh` | Pinned meld/synth binaries (SHA-256 verified), Rust targets, probe-rs, `third_party/` links. |
 | `scripts/pipeline.sh` | Builds the components, composes them (wac), fuses them (meld) and compiles the result to a Thumb-2 object (synth). `MODULE=single` builds the single core module instead, `SAFETY=` selects synth's bounds checking, `BULK_MEMORY=1` the module variant (see below). |
 | `third_party/{wohl,relay}` | Symlinks to the checkouts in `~/extsrc` (wohl uses `../relay` path dependencies). |
 
 ## Quick start
+
+The Wasmtime engine builds from a Wasmtime checkout next to this repository (`../wasmtime`,
+tested at `a634bd2ce0`, 53.0.0-dev), because the firmware and `pulley-precompile` must use the
+same Wasmtime source. Without it, build the firmware with `--no-default-features --features wasmi`.
 
 ```sh
 scripts/setup.sh                 # once
@@ -70,50 +75,70 @@ On the board:
 - The LCD shows a live dashboard:
   - the clock, the temperature with a graph of the last ~2 minutes and the overheat threshold;
   - the door state, and the six alert indicators (lit for 10 s after an alert fires);
-  - cycles per call for native, AoT-wasm and wasmi, the boot-benchmark ratios, the wasm and
-    Thumb-2 code sizes, and the running differential-check count.
+  - cycles per call for native, AoT-wasm, wasmi and Wasmtime/Pulley, the boot-benchmark ratios,
+    the wasm and Thumb-2 code sizes, and the running differential-check count.
 
-At boot the firmware runs 1000 recorded inputs through all three engines and logs the average
+At boot the firmware runs 1000 recorded inputs through all engines and logs the average
 cycles per temperature call, plus any mismatches.
 
-### Results (on hardware, 2026-12-07)
+### Results (on hardware, 2026-12-08)
 
 Average cycles per temperature reading over the 1000-input boot benchmark, at 168 MHz.
-`--safety-bounds software` in all rows. All three engines agreed on every result.
+`--safety-bounds software` in all rows. All engines agreed on every result.
+
+| engine | what runs | cycles | x native |
+|---|---|---|---|
+| native Rust | `monitors-core`, compiled for the firmware | 13 796 | 1 |
+| synth AoT | meld's fused module, as Thumb-2 | 49 507 | 3.6 |
+| wasmi 2.0.5 | meld's fused module, heap in internal SRAM | 178 165 | 12.9 |
+| Wasmtime 53-dev, Pulley | the composed component (four memories), heap in SDRAM | 615 212 | 44.6 |
+| wasmi, heap in SDRAM (feature `wasmi-in-sdram`, measurement only) | meld's fused module | 262 764 | 19.1 |
+
+**The numbers move by up to about 10% between builds** (native 13.8–14.8 k, AoT 42–50 k), even
+for the same wasm: code placement in flash interacts with the F4's flash accelerator. Compare
+rows of one build, not across builds.
+
+Earlier measurements, each from a single build:
 
 | wasm module | native | AoT (synth) | wasmi | linear memory |
 |---|---|---|---|---|
-| four components, fused by meld (default) | 14 699 | 44 716 (3.0x) | 178 040 (12.1x) | 27 232 B |
+| four components, fused by meld | 14 699 | 44 716 (3.0x) | 178 040 (12.1x) | 27 232 B |
 | the same, temp placed after door and alert (other `--plug` order) | 14 699 | 50 312 (3.4x) | 178 040 (12.1x) | 27 232 B |
 | one core module (`MODULE=single`) | 14 650 | 42 976 (2.9x) | 175 307 (12.0x) | 64 KiB |
 | one core module, bulk memory (`MODULE=single BULK_MEMORY=1`, before the hub refactor) | 14 716 | 51 175 (3.5x) | 58 793 (4.0x) | 64 KiB |
 
-Notes on the table:
+Notes:
 
-- **Fusion costs about 2% in the AoT build**, nothing measurable in wasmi, with temp first in the
-  composition. synth's code for the fused module is 19.9 KB instead of 17.7 KB.
-- **With temp placed after door and alert it costs 17%.** In that layout's disassembly, many
-  address constants in the temp component no longer fit into an immediate field and need an extra
-  `movw`. Whether this explains all of the difference is not verified.
-- **The bulk-memory variant is what moves the interpreter.** wohl's engines return result
-  structs by value, so one temperature reading copies about 1.6 KB:
+- **Fusion costs little or nothing measurable**: the fused components and the single module are
+  within the build-to-build variation. synth's code for the fused module is 19.9 KB instead of
+  17.7 KB. The temp-last layout was consistently slower in its build; in its disassembly many
+  address constants of the temp component no longer fit into an immediate field.
+- **Wasmtime/Pulley vs wasmi**: Wasmtime has to keep its four 64 KiB memories in SDRAM. With
+  wasmi in SDRAM as well, Pulley is about 2.3x slower than wasmi on this workload. Pulley runs
+  the unfused component, so its numbers include the canonical ABI calls between the components.
+- **The bulk-memory variant is what moves wasmi.** wohl's engines return result structs by
+  value, so one temperature reading copies about 1.6 KB:
   - with bulk memory, wasmi runs each `memory.copy` as a native `memmove`, while synth 0.91 lowers
     it to a byte loop of about 7 instructions per byte (synth#1828);
   - the MVP build, the default, turns the copies into calls to compiler-builtins' word-wise
-    `memcpy`, which both engines have to execute as wasm.
+    `memcpy`, which the engines have to execute as wasm.
 - **AoT is about 3x native.** Most of that is synth's direct instruction selector, which
   `--relocatable` forces: it keeps most values on the stack and turns every comparison into 0/1
   before branching on it. Bounds checks cost only about 2% (`SAFETY=none`).
 
-Footprint (`.text` + `.rodata` of the firmware, opt-level "s"):
+Footprint (`.text` + `.rodata` of the firmware, opt-level "s"; measured by building with each
+engine alone):
 
 | | flash | RAM |
 |---|---|---|
-| firmware without wasmi (Embassy, LCD, defmt, native reference, AoT components) | 84.5 KB | |
+| firmware without interpreters (Embassy, LCD, defmt, native reference, AoT components) | 84.8 KB | |
 | of which synth's code for the fused components | 19.9 KB, plus 13 KB data segments | 27.2 KB linear memory in CCM |
-| wasmi 2.0.5 (`stable`, `validate`, `auto-dispatch`) | about 600 KB in addition | 95 KB heap |
+| wasmi 2.0.5 (`stable`, `validate`, `auto-dispatch`) | +600 KB | 95 KB heap |
+| Wasmtime 53-dev (`runtime`, `component-model`, `pulley`, Pulley without SIMD) | +418 KB runtime, +48.6 KB precompiled component | 325 KB heap |
+| the same Wasmtime at opt-level "z" | +359 KB runtime | |
 
-wasmi compiles the module eagerly at boot, which takes about 10 M cycles.
+Start-up: wasmi compiles the module at boot (about 9.4 M cycles); Wasmtime only deserialises the
+precompiled component, in place from flash, and instantiates it (about 1.9 M cycles).
 
 ### Host differential test
 

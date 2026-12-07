@@ -58,6 +58,14 @@ else
   # orders (docs/upstream/meld-stack-pointer-not-rebased.md).
   "$MELD" fuse --memory shared --share-stack --memory-page-size 1 --exports world --reproducible --explain -o "$OUT/monitors.wasm" "$CM/composed.wasm" \
     2>&1 | sed -n '/Boundary strategies/,/boundaries:/p;/placed,/p'
+  # Wasmtime/Pulley baseline (firmware feature `wasmtime`): the composed component, precompiled to
+  # pulley32 bytecode with the Wasmtime checkout next to this repository.
+  if [[ -d "$ROOT/../wasmtime/crates/wasmtime" ]]; then
+    cargo build --manifest-path "$ROOT/pulley-precompile/Cargo.toml" --release -q
+    "$ROOT/pulley-precompile/target/release/pulley-precompile" "$CM/composed.wasm" "$OUT/monitors.pulley32.cwasm"
+  else
+    echo "  no ../wasmtime checkout: skipping Pulley; build the firmware with --no-default-features --features wasmi"
+  fi
 fi
 wasm-tools validate --features wasm3,custom-page-sizes "$OUT/monitors.wasm"
 wasm-tools print "$OUT/monitors.wasm" > "$OUT/monitors.wat"

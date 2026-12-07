@@ -12,7 +12,7 @@ use monitors_core::*;
 
 use crate::display::{Canvas, Pal, W};
 use crate::synth_abi::{AOT_TEXT_BYTES, WASM_BYTES};
-use crate::{AOT, NATIVE, WASMI};
+use crate::{AOT, ENGINES, NATIVE, WASMI, WASMTIME};
 
 const HISTORY: usize = 110;
 /// An alert indicator stays lit this long after the alert fired.
@@ -40,9 +40,9 @@ pub struct Dash {
     last_seen: [Option<u32>; ALERTS.len()],
     last_event: Option<(u32, u32)>,
     /// Cycles of the last live temperature call, indexed by NATIVE / AOT / WASMI.
-    pub live_cycles: [u32; 3],
+    pub live_cycles: [u32; ENGINES],
     /// Average cycles per temperature call in the boot benchmark, same indexing.
-    pub bench_cycles: [u32; 3],
+    pub bench_cycles: [u32; ENGINES],
     pub calls: u32,
     pub mismatches: u32,
 }
@@ -60,8 +60,8 @@ impl Dash {
             door_since: 0,
             last_seen: [None; ALERTS.len()],
             last_event: None,
-            live_cycles: [0; 3],
-            bench_cycles: [0; 3],
+            live_cycles: [0; ENGINES],
+            bench_cycles: [0; ENGINES],
             calls: 0,
             mismatches: 0,
         }
@@ -97,7 +97,7 @@ impl Dash {
         self.temperature(c, 30);
         self.door(c, 132);
         self.alerts(c, 158);
-        self.performance(c, 232);
+        self.performance(c, 228);
     }
 
     fn header(&self, c: &mut Canvas<'_>) {
@@ -189,27 +189,45 @@ impl Dash {
         text(c, "CYCLES / TEMPERATURE CALL", 8, y, &FONT_6X10, Pal::DIM);
         let cyc = self.live_cycles;
         let max = cyc.iter().copied().max().unwrap_or(1).max(1);
-        let rows = [("native", NATIVE, Pal::RUST), ("AoT wasm", AOT, Pal::WASM), ("wasmi", WASMI, Pal::CYAN)];
+        let rows = [
+            ("native", NATIVE, Pal::RUST),
+            ("AoT wasm", AOT, Pal::WASM),
+            ("wasmi", WASMI, Pal::CYAN),
+            ("wasmtime", WASMTIME, Pal::AMBER),
+        ];
         for (row, (label, e, color)) in rows.into_iter().enumerate() {
-            let yy = y + 13 + row as i32 * 14;
-            text(c, label, 8, yy + 1, &FONT_6X10, Pal::FG);
-            // Linear scale: the interpreter sets the width, which is the point.
-            fill(c, 62, yy, 1 + (cyc[e] as u64 * 112 / max as u64) as u32, 10, color);
+            let yy = y + 12 + row as i32 * 12;
+            text(c, label, 8, yy, &FONT_6X10, Pal::FG);
+            if cyc[e] == 0 {
+                text_right(c, "not built in", W as i32 - 8, yy, &FONT_6X10, Pal::DIM);
+                continue;
+            }
+            // Linear scale: the slowest engine sets the width.
+            fill(c, 62, yy, 1 + (cyc[e] as u64 * 112 / max as u64) as u32, 9, color);
             let mut s: String<24> = String::new();
             let _ = write!(s, "{} us", cyc[e] / CPU_MHZ);
-            text_right(c, &s, W as i32 - 8, yy + 1, &FONT_6X10, Pal::FG);
+            text_right(c, &s, W as i32 - 8, yy, &FONT_6X10, Pal::FG);
         }
         let b = self.bench_cycles;
-        let x10 = |e: usize| b[e] as u64 * 10 / b[NATIVE].max(1) as u64;
         let mut s: String<48> = String::new();
-        let _ = write!(s, "boot avg: AoT x{}.{} wasmi x{}.{} native", x10(AOT) / 10, x10(AOT) % 10, x10(WASMI) / 10, x10(WASMI) % 10);
-        text(c, &s, 8, y + 55, &FONT_6X10, Pal::DIM);
+        let _ = s.push_str("x native:");
+        for (name, e) in [("AoT", AOT), ("wasmi", WASMI), ("wt", WASMTIME)] {
+            if b[e] != 0 {
+                let x10 = b[e] as u64 * 10 / b[NATIVE].max(1) as u64;
+                if x10 >= 100 {
+                    let _ = write!(s, " {} {}", name, x10 / 10);
+                } else {
+                    let _ = write!(s, " {} {}.{}", name, x10 / 10, x10 % 10);
+                }
+            }
+        }
+        text(c, &s, 8, y + 61, &FONT_6X10, Pal::DIM);
         let mut s: String<48> = String::new();
         let _ = write!(s, "wasm {} B -> Thumb-2 {} B (synth)", WASM_BYTES, AOT_TEXT_BYTES);
-        text(c, &s, 8, y + 67, &FONT_6X10, Pal::DIM);
+        text(c, &s, 8, y + 71, &FONT_6X10, Pal::DIM);
         let mut s: String<48> = String::new();
         let _ = write!(s, "diff-check {} calls, {} mismatch", self.calls, self.mismatches);
-        text(c, &s, 8, y + 79, &FONT_6X10, if self.mismatches == 0 { Pal::GREEN } else { Pal::RED });
+        text(c, &s, 8, y + 81, &FONT_6X10, if self.mismatches == 0 { Pal::GREEN } else { Pal::RED });
     }
 }
 
