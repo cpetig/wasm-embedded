@@ -48,7 +48,7 @@ else
   # --share-stack: one shadow stack for all four (sized in components/temp/build.rs). It is also
   # needed for correctness with meld 0.76: without it, shared memory keeps each component's
   # __stack_pointer at its unrebased address, which is only harmless for some instantiation
-  # orders, and wac picks the order nondeterministically.
+  # orders (docs/upstream/meld-stack-pointer-not-rebased.md).
   "$MELD" fuse --memory shared --share-stack --memory-page-size 1 --exports world --reproducible --explain -o "$OUT/monitors.wasm" "$CM/composed.wasm" \
     2>&1 | sed -n '/Boundary strategies/,/boundaries:/p;/placed,/p'
 fi
