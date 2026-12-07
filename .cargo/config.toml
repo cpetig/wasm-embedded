@@ -1,13 +1,14 @@
 # Linear-memory budget for the MCU: exactly one 64 KiB wasm page, shadow stack first
 # (so an overflow traps below 0 instead of silently corrupting statics), 16 KiB of it
-# reserved for the wasm shadow stack. synth requires R10 (memory size) to be a whole
+# reserved for the wasm shadow stack (set per crate in build.rs). synth requires R10 (memory size) to be a whole
 # number of pages; the firmware places this one page in the F429's 64 KiB CCM RAM.
 [target.wasm32-unknown-unknown]
 rustflags = [
   "-C", "link-arg=--initial-memory=65536",
   "-C", "link-arg=--max-memory=65536",
-  "-C", "link-arg=-zstack-size=16384",
   "-C", "link-arg=--stack-first",
+  # meld --pack-rebase/--share-stack size each component by its __heap_base.
+  "-C", "link-arg=--export=__heap_base",
   # synth 0.91 declines internal calls that pass an i64 in a register pair (synth #929).
   # wohl/relay pass u64 timestamps that way, so inline aggressively: the only remaining
   # calls are then i32-only. Remove once synth marshals AAPCS register pairs.

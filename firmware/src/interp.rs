@@ -3,6 +3,7 @@
 //! Its linear memory and compiled code live on the heap in internal SRAM (see `main.rs`), so the
 //! comparison against the AoT build is not skewed by slower external SDRAM.
 
+use crate::synth_abi::{EXPORT_NAMES, INIT_EXPORT};
 use wasmi::{CompilationMode, Config, Engine, Linker, Module, Store, TypedFunc};
 
 static WASM: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../build/monitors.wasm"));
@@ -29,6 +30,8 @@ impl Interp {
         let mut config = Config::default();
         // Translate everything up front so no call pays for lazy compilation.
         config.compilation_mode(CompilationMode::Eager);
+        // The fused components declare a byte-granular memory (`--memory-page-size 1`).
+        config.wasm_custom_page_sizes(true);
         let engine = Engine::new(&config);
         let module = Module::new(&engine, WASM)?;
         let mut store = Store::new(&engine, ());
@@ -38,12 +41,15 @@ impl Interp {
 
     fn instantiate(engine: &Engine, module: &Module, store: &mut Store<()>) -> Result<Exports, wasmi::Error> {
         let instance = Linker::<()>::new(engine).instantiate_and_start(&mut *store, module)?;
-        instance.get_typed_func::<(), ()>(&*store, "mon_init")?.call(&mut *store, ())?;
+        if let Some(init) = INIT_EXPORT {
+            instance.get_typed_func::<(), ()>(&*store, init)?.call(&mut *store, ())?;
+        }
+        let [configure, temp, door, tick] = EXPORT_NAMES;
         Ok(Exports {
-            configure: instance.get_typed_func(&*store, "mon_configure")?,
-            temp: instance.get_typed_func(&*store, "mon_temp")?,
-            door: instance.get_typed_func(&*store, "mon_door")?,
-            tick: instance.get_typed_func(&*store, "mon_tick")?,
+            configure: instance.get_typed_func(&*store, configure)?,
+            temp: instance.get_typed_func(&*store, temp)?,
+            door: instance.get_typed_func(&*store, door)?,
+            tick: instance.get_typed_func(&*store, tick)?,
         })
     }
 

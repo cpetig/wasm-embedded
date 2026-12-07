@@ -1,0 +1,44 @@
+package wasm-embedded:monitors@0.1.0;
+
+/// wohl-temp: one temperature zone. Results are bit masks of the raised alerts.
+interface temp {
+    /// Thresholds in centidegrees Celsius. False if the zone table is full.
+    configure: func(freeze-cc: s32, overheat-cc: s32, rate-cc: s32) -> bool;
+    reading: func(value-cc: s32, time-s: u32) -> u32;
+}
+
+/// wohl-door: one door contact.
+interface door {
+    configure: func(max-open-s: u32) -> bool;
+    event: func(open: bool, time-s: u32) -> u32;
+    check-timeouts: func(time-s: u32) -> u32;
+}
+
+/// wohl-alert: subscriptions, deduplication and rate limiting.
+interface alert {
+    subscribe: func(zone: u32, alert-type: u8, channel: u8) -> bool;
+    /// True when the alert is to be sent.
+    dispatch: func(zone: u32, alert-type: u8, time-s: u32) -> bool;
+    clear-expired: func(time-s: u32);
+}
+
+/// What the firmware calls.
+interface monitors {
+    /// Thresholds in centidegrees Celsius; returns 0, or bit 31 if a table was full.
+    configure: func(freeze-cc: s32, overheat-cc: s32, rate-cc: s32) -> u32;
+    temp: func(value-cc: s32, time-s: u32) -> u32;
+    door: func(open: bool, time-s: u32) -> u32;
+    tick: func(time-s: u32) -> u32;
+}
+
+world temp-monitor { export temp; }
+world door-monitor { export door; }
+world alert-dispatcher { export alert; }
+
+/// Stateless glue: wires the three monitors together.
+world hub {
+    import temp;
+    import door;
+    import alert;
+    export monitors;
+}

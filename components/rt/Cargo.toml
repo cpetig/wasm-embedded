@@ -1,0 +1,6 @@
+[package]
+name = "monitors-cm-rt"
+description = "Panic handler and a refusing allocator shared by the monitor components"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"

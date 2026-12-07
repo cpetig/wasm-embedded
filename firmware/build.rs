@@ -38,6 +38,7 @@ fn main() {
     let mut globals: Vec<u32> = Vec::new();
     let mut data = Vec::new();
     let mut bulk_memory_ops = 0usize;
+    let mut exports: Vec<String> = Vec::new();
 
     for payload in Parser::new(0).parse_all(&wasm) {
         match payload.unwrap() {
@@ -87,6 +88,14 @@ fn main() {
                     }
                 }
             }
+            Payload::ExportSection(r) => {
+                for e in r {
+                    let e = e.unwrap();
+                    if e.kind == wasmparser::ExternalKind::Func {
+                        exports.push(e.name.to_string());
+                    }
+                }
+            }
             Payload::CodeSectionEntry(body) => {
                 for op in body.get_operators_reader().unwrap() {
                     if matches!(op.unwrap(), Operator::MemoryCopy { .. } | Operator::MemoryFill { .. }) {
@@ -118,7 +127,42 @@ fn main() {
         writeln!(src, "    ({off}, include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}\"))),").unwrap();
     }
     writeln!(src, "];").unwrap();
+
+    // The module is either the single core module (`mon_*` exports, plus `mon_init`) or the
+    // meld-fused components (`wasm-embedded:monitors/monitors@0.1.0#*` world exports). Match the
+    // four entry points by their last name segment and declare them under their real symbols.
+    let find = |short: &str| {
+        let hits: Vec<_> = exports
+            .iter()
+            .filter(|e| e.rsplit(['#', '_']).next() == Some(short))
+            .collect();
+        assert!(hits.len() <= 1, "ambiguous export for {short}: {hits:?}");
+        hits.first().map(|s| s.to_string())
+    };
+    let init = find("init");
+    let entries: Vec<String> = ["configure", "temp", "door", "tick"]
+        .iter()
+        .map(|s| find(s).unwrap_or_else(|| panic!("module exports no `{s}` entry point: {exports:?}")))
+        .collect();
+    writeln!(src, "/// Export names of the entry points: configure, temp, door, tick.").unwrap();
+    writeln!(src, "pub const EXPORT_NAMES: [&str; 4] = {entries:?};").unwrap();
+    writeln!(src, "/// Export that initialises module state, if the module has one.").unwrap();
+    writeln!(src, "pub const INIT_EXPORT: Option<&str> = {init:?};").unwrap();
     fs::write(out.join("wasm_layout.rs"), src).unwrap();
+
+    // Symbols of the synth object, declared argument-less: only their addresses are used, the
+    // real signatures are applied by `synth_call`.
+    let mut ext = String::from("unsafe extern \"C\" {\n");
+    for (rust, sym) in ["wasm_configure", "wasm_temp", "wasm_door", "wasm_tick"].iter().zip(&entries) {
+        writeln!(ext, "    #[link_name = {sym:?}]\n    fn {rust}();").unwrap();
+    }
+    if let Some(sym) = &init {
+        writeln!(ext, "    #[link_name = {sym:?}]\n    fn wasm_init();").unwrap();
+    }
+    ext.push_str("}\n");
+    let init_fn = if init.is_some() { "Some(wasm_init)" } else { "None" };
+    writeln!(ext, "const WASM_INIT: Option<Export> = {init_fn};").unwrap();
+    fs::write(out.join("wasm_exports.rs"), ext).unwrap();
 }
 
 /// Size of the named section in a little-endian ELF32 object.

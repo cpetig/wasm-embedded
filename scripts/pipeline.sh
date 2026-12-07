@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# wasm pipeline: Rust -> wasm core module -> (synth AoT) -> relocatable Thumb-2 object.
-# Outputs land in build/ where firmware/build.rs picks them up.
+# wasm pipeline: Rust -> wasm components -> (wac, meld) one core module -> (synth AoT) ->
+# relocatable Thumb-2 object. Outputs land in build/ where firmware/build.rs picks them up.
 #
+#   MODULE=components|single    components (default): four components (temp, door, alert, hub),
+#                               composed by wac and fused by meld into build/monitors.wasm.
+#                               single: monitors-wasm, all engines in one core module, no meld.
 #   SAFETY=software|mask|none   synth --safety-bounds (default: software = inline bounds checks)
 #   BULK_MEMORY=0|1             0 (default): build an MVP wasm module (no bulk-memory), with core
 #                               rebuilt for it, so struct copies are word-wise memcpy calls inside
@@ -13,6 +16,9 @@ SYNTH="$ROOT/tools/bin/synth"
 OUT="$ROOT/build"
 SAFETY="${SAFETY:-software}"
 BULK_MEMORY="${BULK_MEMORY:-0}"
+MODULE="${MODULE:-components}"
+MELD="$ROOT/tools/bin/meld"
+REL="$ROOT/target/wasm32-unknown-unknown/release"
 WASM_ARGS=()
 if [[ "$BULK_MEMORY" == 0 ]]; then
   # Appended to the rustflags in .cargo/config.toml (cargo merges config arrays). build-std is
@@ -22,10 +28,27 @@ if [[ "$BULK_MEMORY" == 0 ]]; then
 fi
 mkdir -p "$OUT"
 
-echo "== 1/3 cargo: monitors-wasm -> wasm32 core module (bulk-memory=$BULK_MEMORY)"
-cargo build --manifest-path "$ROOT/Cargo.toml" --release -p monitors-wasm --target wasm32-unknown-unknown "${WASM_ARGS[@]}"
-cp "$ROOT/target/wasm32-unknown-unknown/release/monitors_wasm.wasm" "$OUT/monitors.wasm"
-wasm-tools validate "$OUT/monitors.wasm"
+if [[ "$MODULE" == single ]]; then
+  echo "== 1/3 cargo: monitors-wasm -> wasm32 core module (bulk-memory=$BULK_MEMORY)"
+  cargo build --manifest-path "$ROOT/Cargo.toml" --release -p monitors-wasm --target wasm32-unknown-unknown "${WASM_ARGS[@]}"
+  cp "$REL/monitors_wasm.wasm" "$OUT/monitors.wasm"
+else
+  CM="$OUT/cm"
+  mkdir -p "$CM"
+  echo "== 1/3 cargo + wasm-tools + wac + meld: four components -> one core module (bulk-memory=$BULK_MEMORY)"
+  cargo build --manifest-path "$ROOT/Cargo.toml" --release --target wasm32-unknown-unknown "${WASM_ARGS[@]}" \
+    -p monitors-temp-cm -p monitors-door-cm -p monitors-alert-cm -p monitors-hub-cm
+  for c in temp door alert hub; do
+    wasm-tools component new "$REL/monitors_${c}_cm.wasm" -o "$CM/$c.wasm"
+  done
+  # Plain components, the composition also runs in any component runtime (e.g. Wasmtime).
+  wac plug "$CM/hub.wasm" --plug "$CM/temp.wasm" --plug "$CM/door.wasm" --plug "$CM/alert.wasm" -o "$CM/composed.wasm"
+  # One memory for all four (no isolation between them, see README), packed to the used extent
+  # and declared byte-granular (custom-page-sizes proposal) instead of one 64 KiB page.
+  "$MELD" fuse --memory shared --pack-rebase --memory-page-size 1 --exports world --explain -o "$OUT/monitors.wasm" "$CM/composed.wasm" \
+    2>&1 | sed -n '/Boundary strategies/,/boundaries:/p;/placed,/p'
+fi
+wasm-tools validate --features wasm3,custom-page-sizes "$OUT/monitors.wasm"
 wasm-tools print "$OUT/monitors.wasm" > "$OUT/monitors.wat"
 
 echo "== 2/3 synth: AoT to Cortex-M4F (relocatable object, safety-bounds=$SAFETY)"
@@ -34,7 +57,7 @@ echo "== 2/3 synth: AoT to Cortex-M4F (relocatable object, safety-bounds=$SAFETY
   --embedder-data-init --embedder-global-init \
   --safety-bounds "$SAFETY" \
   --emit-stack-depth \
-  -o "$OUT/monitors.o" 2>&1 | grep -v ' INFO '
+  -o "$OUT/monitors.o" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -v ' INFO '
 
 echo "== 3/3 summary"
 printf '  wasm module : %6d bytes\n' "$(stat -c %s "$OUT/monitors.wasm")"

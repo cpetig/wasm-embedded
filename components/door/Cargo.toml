@@ -1,0 +1,13 @@
+[package]
+name = "monitors-door-cm"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+monitors-core = { path = "../../crates/monitors-core" }
+wit-bindgen = { version = "0.63", default-features = false, features = ["macros"] }
+monitors-cm-rt = { path = "../rt" }
