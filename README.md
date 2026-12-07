@@ -83,17 +83,18 @@ Average cycles per temperature reading over the 1000-input boot benchmark, at 16
 
 | wasm module | native | AoT (synth) | wasmi | linear memory |
 |---|---|---|---|---|
-| four components, fused by meld (default) | 14 699 | 50 312 (3.4x) | 178 040 (12.1x) | 27 232 B |
+| four components, fused by meld (default) | 14 699 | 43 882 (3.0x) | 178 024 (12.1x) | 27 232 B |
+| the same, temp placed after door and alert (other `--plug` order) | 14 699 | 50 312 (3.4x) | 178 040 (12.1x) | 27 232 B |
 | one core module (`MODULE=single`) | 14 650 | 42 976 (2.9x) | 175 307 (12.0x) | 64 KiB |
 | one core module, bulk memory (`MODULE=single BULK_MEMORY=1`, before the hub refactor) | 14 716 | 51 175 (3.5x) | 58 793 (4.0x) | 64 KiB |
 
 Notes on the table:
 
-- **Fusion costs about 17% in the AoT build**, nothing measurable in wasmi. synth's code for the
-  fused module is 19.9 KB instead of 17.7 KB. In the disassembly, many address constants in the
-  temp component no longer fit into an immediate field. Its data now sits above the 13 KiB shared
-  shadow stack, so those addresses need an extra `movw`. Whether this explains all of the
-  difference is not verified.
+- **Fusion costs about 2% in the AoT build**, nothing measurable in wasmi, with temp first in the
+  composition. synth's code for the fused module is 19.9 KB instead of 17.7 KB.
+- **With temp placed after door and alert it costs 17%.** In that layout's disassembly, many
+  address constants in the temp component no longer fit into an immediate field and need an extra
+  `movw`. Whether this explains all of the difference is not verified.
 - **The bulk-memory variant is what moves the interpreter.** wohl's engines return result
   structs by value, so one temperature reading copies about 1.6 KB:
   - with bulk memory, wasmi runs each `memory.copy` as a native `memmove`, while synth 0.91 lowers
@@ -110,7 +111,7 @@ Footprint (`.text` + `.rodata` of the firmware, opt-level "s"):
 |---|---|---|
 | firmware without wasmi (Embassy, LCD, defmt, native reference, AoT components) | 84.5 KB | |
 | of which synth's code for the fused components | 19.9 KB, plus 13 KB data segments | 27.2 KB linear memory in CCM |
-| wasmi 2.0.5 (`stable`, `validate`, `auto-dispatch`) | about 600 KB in addition | 101 KB heap |
+| wasmi 2.0.5 (`stable`, `validate`, `auto-dispatch`) | about 600 KB in addition | 96 KB heap |
 
 wasmi compiles the module eagerly at boot, which takes about 10 M cycles.
 
