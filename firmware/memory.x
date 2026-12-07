@@ -4,6 +4,8 @@ MEMORY
   FLASH  : ORIGIN = 0x08000000, LENGTH = 2048K
   RAM    : ORIGIN = 0x20000000, LENGTH = 192K
   CCMRAM : ORIGIN = 0x10000000, LENGTH = 64K
+  /* IS42S16400J on FMC SDRAM bank 2; usable only after main() initialises the FMC. */
+  SDRAM  : ORIGIN = 0xD0000000, LENGTH = 8M
 }
 
 /* The wasm module's linear memory (exactly one 64 KiB page) lives in CCM RAM: zero-wait-state,
@@ -18,4 +20,10 @@ SECTIONS
   {
     KEEP(*(.wasm_linmem .wasm_linmem.*));
   } > CCMRAM
+
+  /* LCD framebuffers. Never touched before the FMC is initialised, hence NOLOAD (no zeroing). */
+  .sdram (NOLOAD) : ALIGN(64)
+  {
+    KEEP(*(.sdram .sdram.*));
+  } > SDRAM
 } INSERT AFTER .got;

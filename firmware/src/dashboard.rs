@@ -1,4 +1,4 @@
-//! The LCD dashboard: live monitor state on top, the AoT-vs-native comparison at the bottom.
+//! The LCD dashboard: live monitor state on top, the native / AoT-wasm / wasmi comparison below.
 
 use core::fmt::Write;
 
@@ -11,7 +11,8 @@ use heapless::String;
 use monitors_core::*;
 
 use crate::display::{Canvas, Pal, W};
-use crate::synth_abi::{AOT_TEXT_BYTES, LINMEM_BYTES, WASM_BYTES};
+use crate::synth_abi::{AOT_TEXT_BYTES, WASM_BYTES};
+use crate::{AOT, NATIVE, WASMI};
 
 const HISTORY: usize = 110;
 /// An alert indicator stays lit this long after the alert fired.
@@ -38,10 +39,10 @@ pub struct Dash {
     pub door_since: u32,
     last_seen: [Option<u32>; ALERTS.len()],
     last_event: Option<(u32, u32)>,
-    /// Cycles of the last live temperature call: (AoT wasm, native).
-    pub live_cycles: (u32, u32),
-    /// Average cycles per temperature call in the boot benchmark: (AoT wasm, native).
-    pub bench_cycles: (u32, u32),
+    /// Cycles of the last live temperature call, indexed by NATIVE / AOT / WASMI.
+    pub live_cycles: [u32; 3],
+    /// Average cycles per temperature call in the boot benchmark, same indexing.
+    pub bench_cycles: [u32; 3],
     pub calls: u32,
     pub mismatches: u32,
 }
@@ -59,8 +60,8 @@ impl Dash {
             door_since: 0,
             last_seen: [None; ALERTS.len()],
             last_event: None,
-            live_cycles: (0, 0),
-            bench_cycles: (0, 0),
+            live_cycles: [0; 3],
+            bench_cycles: [0; 3],
             calls: 0,
             mismatches: 0,
         }
@@ -94,9 +95,9 @@ impl Dash {
         c.clear(Pal::BG).unwrap();
         self.header(c);
         self.temperature(c, 30);
-        self.door(c, 146);
-        self.alerts(c, 172);
-        self.performance(c, 244);
+        self.door(c, 132);
+        self.alerts(c, 158);
+        self.performance(c, 232);
     }
 
     fn header(&self, c: &mut Canvas<'_>) {
@@ -117,7 +118,7 @@ impl Dash {
         text_right(c, &s, W as i32 - 8, y, &FONT_10X20, if hot { Pal::RED } else { Pal::FG });
 
         // Graph of the last HISTORY readings, auto-scaled to include the overheat threshold.
-        let (gx, gy, gw, gh) = (8, y + 24, 224, 70);
+        let (gx, gy, gw, gh) = (8, y + 24, 224, 56);
         fill(c, gx, gy, gw as u32, gh as u32, Pal::PANEL);
         let samples = &self.history[..self.len];
         let lo = samples.iter().copied().min().unwrap_or(0).min(self.overheat_cc) - 40;
@@ -186,26 +187,29 @@ impl Dash {
     fn performance(&self, c: &mut Canvas<'_>, y: i32) {
         fill(c, 0, y - 4, W as u32, 1, Pal::GRID);
         text(c, "CYCLES / TEMPERATURE CALL", 8, y, &FONT_6X10, Pal::DIM);
-        let (w, n) = self.live_cycles;
-        let max = w.max(n).max(1);
-        for (row, (label, cycles, color)) in [("native", n, Pal::RUST), ("AoT wasm", w, Pal::WASM)].into_iter().enumerate() {
-            let yy = y + 14 + row as i32 * 15;
+        let cyc = self.live_cycles;
+        let max = cyc.iter().copied().max().unwrap_or(1).max(1);
+        let rows = [("native", NATIVE, Pal::RUST), ("AoT wasm", AOT, Pal::WASM), ("wasmi", WASMI, Pal::CYAN)];
+        for (row, (label, e, color)) in rows.into_iter().enumerate() {
+            let yy = y + 13 + row as i32 * 14;
             text(c, label, 8, yy + 1, &FONT_6X10, Pal::FG);
-            fill(c, 62, yy, 1 + cycles * 112 / max, 11, color);
+            // Linear scale: the interpreter sets the width, which is the point.
+            fill(c, 62, yy, 1 + (cyc[e] as u64 * 112 / max as u64) as u32, 10, color);
             let mut s: String<24> = String::new();
-            let _ = write!(s, "{} us", cycles / CPU_MHZ);
+            let _ = write!(s, "{} us", cyc[e] / CPU_MHZ);
             text_right(c, &s, W as i32 - 8, yy + 1, &FONT_6X10, Pal::FG);
         }
+        let b = self.bench_cycles;
+        let x10 = |e: usize| b[e] as u64 * 10 / b[NATIVE].max(1) as u64;
         let mut s: String<48> = String::new();
-        let (bw, bn) = self.bench_cycles;
-        let _ = write!(s, "boot bench x{}.{:02}   sandbox {} KiB CCM", bw / bn.max(1), (bw * 100 / bn.max(1)) % 100, LINMEM_BYTES / 1024);
-        text(c, &s, 8, y + 46, &FONT_6X10, Pal::DIM);
+        let _ = write!(s, "boot avg: AoT x{}.{} wasmi x{}.{} native", x10(AOT) / 10, x10(AOT) % 10, x10(WASMI) / 10, x10(WASMI) % 10);
+        text(c, &s, 8, y + 55, &FONT_6X10, Pal::DIM);
         let mut s: String<48> = String::new();
         let _ = write!(s, "wasm {} B -> Thumb-2 {} B (synth)", WASM_BYTES, AOT_TEXT_BYTES);
-        text(c, &s, 8, y + 58, &FONT_6X10, Pal::DIM);
+        text(c, &s, 8, y + 67, &FONT_6X10, Pal::DIM);
         let mut s: String<48> = String::new();
         let _ = write!(s, "diff-check {} calls, {} mismatch", self.calls, self.mismatches);
-        text(c, &s, 8, y + 70, &FONT_6X10, if self.mismatches == 0 { Pal::GREEN } else { Pal::RED });
+        text(c, &s, 8, y + 79, &FONT_6X10, if self.mismatches == 0 { Pal::GREEN } else { Pal::RED });
     }
 }
 

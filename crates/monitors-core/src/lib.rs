@@ -18,6 +18,8 @@ pub const TEMP_ZONE: u32 = 1;
 /// Zone and contact id of the (simulated) door contact: the user button.
 pub const DOOR_ZONE: u32 = 2;
 pub const DOOR_CONTACT: u32 = 1;
+/// Seconds the door may stay open before `A_DOOR_OPEN_TOO_LONG`.
+pub const DOOR_MAX_OPEN_S: u32 = 10;
 
 pub const A_FREEZE: u32 = 1 << 0;
 pub const A_OVERHEAT: u32 = 1 << 1;

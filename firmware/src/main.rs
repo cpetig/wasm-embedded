@@ -1,40 +1,56 @@
 //! wohl's verified home monitors, compiled wasm -> (synth AoT) -> Thumb-2, running under Embassy
-//! on an STM32F429I-DISC1 — side by side with the very same Rust code compiled natively.
+//! on an STM32F429I-DISC1 — side by side with the very same Rust code compiled natively and the
+//! very same wasm module interpreted by wasmi.
 //!
 //! * Temperature: the MCU's internal sensor (warm it with a finger to trip "overheat"/"rapid rise").
 //! * Door contact: the blue USER button toggles the door open/closed.
 //! * The clock starts at 21:59:00, so a door opened after one minute triggers "opened at night";
 //!   a door left open > 10 s triggers "open too long".
 //! * Green LED (LD3): heartbeat. Red LED (LD4): an alert was dispatched in the last 5 s.
-//! * The LCD shows a live dashboard: temperature graph, door, alerts, AoT-vs-native cycles.
+//! * The LCD shows a live dashboard: temperature graph, door, alerts, cycles per engine.
 //!
-//! Every input is fed to both the AoT-compiled wasm instance and the native instance; the
-//! results are compared live (an on-target differential test) and both are timed with DWT CYCCNT.
+//! Every input is fed to all three engines; the results are compared live (an on-target
+//! differential test) and each call is timed with DWT CYCCNT.
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
 mod dashboard;
 mod display;
+mod interp;
+mod sdram;
 mod synth_abi;
+
+use core::mem::MaybeUninit;
+use core::ptr::addr_of_mut;
 
 use cortex_m::peripheral::DWT;
 use cortex_m_rt::{ExceptionFrame, exception};
+use dashboard::Dash;
 use defmt::{Format, error, info, warn};
+use display::Display;
 use embassy_executor::Spawner;
 use embassy_stm32::adc::{Adc, SampleTime};
 use embassy_stm32::gpio::{Input, Level, Output, Pull, Speed};
 use embassy_stm32::{bind_interrupts, ltdc, peripherals};
 use embassy_time::{Duration, Instant, Timer};
+use embedded_alloc::LlffHeap as Heap;
+use interp::Interp;
 use monitors_core::*;
 use static_cell::StaticCell;
 use synth_abi::WasmMonitors;
-use dashboard::Dash;
-use display::Display;
 use {defmt_rtt as _, panic_probe as _};
 
 bind_interrupts!(struct Irqs {
     LTDC => ltdc::InterruptHandler<peripherals::LTDC>;
 });
+
+/// Heap for wasmi (compiled module + the instance's 64 KiB linear memory), in internal SRAM.
+#[global_allocator]
+static HEAP: Heap = Heap::empty();
+const HEAP_SIZE: usize = 136 * 1024;
+static mut HEAP_MEM: [MaybeUninit<u8>; HEAP_SIZE] = [MaybeUninit::uninit(); HEAP_SIZE];
 
 const START_OF_DAY_S: u32 = 21 * 3600 + 59 * 60;
 const BENCH_ROUNDS: u32 = 1000;
@@ -66,59 +82,123 @@ impl Format for Alerts {
     }
 }
 
-/// Run `op` on both instances, time each, and check they agree.
-struct Dual<'a> {
-    wasm: &'a mut WasmMonitors,
-    native: &'a mut Monitors,
-    mismatches: u32,
-    calls: u32,
-    last_cycles: (u32, u32),
+/// One call into the monitors, the same for every engine.
+#[derive(Clone, Copy, Format)]
+enum Op {
+    Configure { freeze: i32, overheat: i32, rate: i32 },
+    Temp { cc: i32, t: u32 },
+    Door { open: bool, t: u32 },
+    Tick { t: u32 },
 }
 
-impl Dual<'_> {
-    fn run(&mut self, what: &str, w: impl FnOnce(&mut WasmMonitors) -> u32, n: impl FnOnce(&mut Monitors) -> u32) -> u32 {
-        let t0 = DWT::cycle_count();
-        let rw = w(self.wasm);
-        let t1 = DWT::cycle_count();
-        let rn = n(self.native);
-        let t2 = DWT::cycle_count();
-        self.last_cycles = (t1.wrapping_sub(t0), t2.wrapping_sub(t1));
-        self.calls += 1;
-        if rw != rn {
-            self.mismatches += 1;
-            error!("MISMATCH in {}: wasm={=u32:#x} native={=u32:#x}", what, rw, rn);
+/// The three ways of running the monitors.
+trait Engine {
+    fn apply(&mut self, op: Op) -> u32;
+}
+
+impl Engine for Monitors {
+    fn apply(&mut self, op: Op) -> u32 {
+        match op {
+            Op::Configure { freeze, overheat, rate } => self.configure(freeze, overheat, rate, DOOR_MAX_OPEN_S),
+            Op::Temp { cc, t } => self.temp_reading(cc, t),
+            Op::Door { open, t } => self.door_event(open, t),
+            Op::Tick { t } => self.tick(t),
         }
-        rw
     }
 }
 
-/// Feed both instances the same deterministic temperature/door trace and compare.
-/// Returns the average cycles per temperature call: (AoT wasm, native).
-fn benchmark(d: &mut Dual<'_>, base_cc: i32) -> (u32, u32) {
-    let (mut cw, mut cn, mut alerts) = (0u64, 0u64, 0u32);
+impl Engine for WasmMonitors {
+    fn apply(&mut self, op: Op) -> u32 {
+        match op {
+            Op::Configure { freeze, overheat, rate } => self.configure(freeze, overheat, rate),
+            Op::Temp { cc, t } => self.temp_reading(cc, t),
+            Op::Door { open, t } => self.door_event(open, t),
+            Op::Tick { t } => self.tick(t),
+        }
+    }
+}
+
+impl Engine for Interp {
+    fn apply(&mut self, op: Op) -> u32 {
+        match op {
+            Op::Configure { freeze, overheat, rate } => self.configure(freeze, overheat, rate),
+            Op::Temp { cc, t } => self.temp_reading(cc, t),
+            Op::Door { open, t } => self.door_event(open, t),
+            Op::Tick { t } => self.tick(t),
+        }
+    }
+}
+
+/// Index of each engine in cycle arrays.
+pub const NATIVE: usize = 0;
+pub const AOT: usize = 1;
+pub const WASMI: usize = 2;
+
+/// Runs every op on all engines, times each, and checks they agree.
+struct Runners<'a> {
+    native: &'a mut Monitors,
+    aot: &'a mut WasmMonitors,
+    interp: &'a mut Interp,
+    cycles: [u32; 3],
+    calls: u32,
+    mismatches: u32,
+}
+
+fn timed(e: &mut dyn Engine, op: Op) -> (u32, u32) {
+    let t0 = DWT::cycle_count();
+    let r = e.apply(op);
+    (r, DWT::cycle_count().wrapping_sub(t0))
+}
+
+impl Runners<'_> {
+    /// Returns the AoT result (the "product" path); the others are references.
+    fn run(&mut self, op: Op) -> u32 {
+        let (rn, cn) = timed(self.native, op);
+        let (ra, ca) = timed(self.aot, op);
+        let (ri, ci) = timed(self.interp, op);
+        self.cycles = [cn, ca, ci];
+        self.calls += 1;
+        if ra != rn || ri != rn {
+            self.mismatches += 1;
+            error!("MISMATCH {}: native {=u32:#x} AoT {=u32:#x} wasmi {=u32:#x}", op, rn, ra, ri);
+        }
+        ra
+    }
+}
+
+/// Feed all engines the same deterministic temperature/door trace.
+/// Returns the average cycles per temperature call per engine.
+fn benchmark(r: &mut Runners<'_>, base_cc: i32) -> [u32; 3] {
+    let mut sum = [0u64; 3];
+    let mut alerts = 0;
     for i in 0..BENCH_ROUNDS {
         // A sawtooth with occasional jumps: exercises thresholds, rate detection and dedup.
         let cc = base_cc + ((i * 37) % 900) as i32 - 300 + if i % 97 == 0 { 600 } else { 0 };
         let t = START_OF_DAY_S + i * 5;
-        alerts |= d.run("bench temp", |w| w.temp_reading(cc, t), |n| n.temp_reading(cc, t));
-        cw += d.last_cycles.0 as u64;
-        cn += d.last_cycles.1 as u64;
-        if i % 50 == 0 {
-            let open = (i / 50) % 2 == 0;
-            d.run("bench door", |w| w.door_event(open, t), |n| n.door_event(open, t));
+        alerts |= r.run(Op::Temp { cc, t });
+        for (s, c) in sum.iter_mut().zip(r.cycles) {
+            *s += c as u64;
         }
-        d.run("bench tick", |w| w.tick(t), |n| n.tick(t));
+        if i % 50 == 0 {
+            r.run(Op::Door { open: (i / 50) % 2 == 0, t });
+        }
+        r.run(Op::Tick { t });
     }
+    let avg = sum.map(|s| (s / BENCH_ROUNDS as u64) as u32);
+    let x100 = |e: usize| avg[e] as u64 * 100 / avg[NATIVE].max(1) as u64;
     info!(
-        "benchmark: {} temperature readings, avg cycles/call: AoT-wasm {} vs native {} ({}.{:02}x), alerts seen: {}",
+        "benchmark: {} temperature readings, avg cycles/call: native {}, AoT-wasm {} (x{}.{:02}), wasmi {} (x{}.{:02}); alerts seen: {}",
         BENCH_ROUNDS,
-        cw / BENCH_ROUNDS as u64,
-        cn / BENCH_ROUNDS as u64,
-        cw / cn.max(1),
-        (cw * 100 / cn.max(1)) % 100,
+        avg[NATIVE],
+        avg[AOT],
+        x100(AOT) / 100,
+        x100(AOT) % 100,
+        avg[WASMI],
+        x100(WASMI) / 100,
+        x100(WASMI) % 100,
         Alerts(alerts)
     );
-    ((cw / BENCH_ROUNDS as u64) as u32, (cn / BENCH_ROUNDS as u64) as u32)
+    avg
 }
 
 fn clock_config() -> embassy_stm32::Config {
@@ -158,7 +238,11 @@ async fn main(_spawner: Spawner) {
     let mut cp = cortex_m::Peripherals::take().unwrap();
     cp.DCB.enable_trace();
     cp.DWT.enable_cycle_counter();
+    // SAFETY: called once, before any allocation.
+    unsafe { HEAP.init(addr_of_mut!(HEAP_MEM) as usize, HEAP_SIZE) };
 
+    // SDRAM first: the framebuffers live there.
+    let _sdram = sdram_init!(p);
     let (ltdc, spi, cs, dc) = lcd_peripherals!(p, Irqs);
     let mut display = Display::new(ltdc, spi, cs, dc).await;
 
@@ -172,25 +256,47 @@ async fn main(_spawner: Spawner) {
     Timer::after_micros(20).await; // t_START of the internal channels
     let mut read_cc = move || adc.blocking_read_temperature_mc(&mut ts, &mut vref, SampleTime::Cycles480) / 10;
 
-    static NATIVE: StaticCell<Monitors> = StaticCell::new();
-    let native = NATIVE.init(Monitors::new());
-    let mut wasm = WasmMonitors::instantiate().unwrap();
-    let (lo, hi) = wasm.linmem_range();
-    info!("wasm instance up: linear memory {=u32:#x}..{=u32:#x}", lo, hi);
+    static NATIVE_MON: StaticCell<Monitors> = StaticCell::new();
+    let native = NATIVE_MON.init(Monitors::new());
+    let mut aot = WasmMonitors::instantiate().unwrap();
+    let (lo, hi) = aot.linmem_range();
+    info!(
+        "AoT wasm instance up: linear memory {=u32:#x}..{=u32:#x}; module {} B, {} bulk-memory ops, Thumb-2 {} B",
+        lo,
+        hi,
+        synth_abi::WASM_BYTES,
+        synth_abi::BULK_MEMORY_OPS,
+        synth_abi::AOT_TEXT_BYTES
+    );
+    let t0 = DWT::cycle_count();
+    let mut interp = match Interp::new() {
+        Ok(i) => i,
+        Err(e) => defmt::panic!("wasmi: {}", defmt::Display2Format(&e)),
+    };
+    info!(
+        "wasmi instance up: compile+instantiate {} cycles, heap used {} of {} B",
+        DWT::cycle_count().wrapping_sub(t0),
+        HEAP.used(),
+        HEAP_SIZE
+    );
 
     let base_cc = read_cc();
     info!("internal temperature at boot: {} cC", base_cc);
     let (freeze, overheat, rate) = (500, base_cc + 300, 150);
+    let configure = Op::Configure { freeze, overheat, rate };
 
     let mut dash = Dash::new(overheat, rate);
-    let mut d = Dual { wasm: &mut wasm, native, mismatches: 0, calls: 0, last_cycles: (0, 0) };
-    d.run("configure", |w| w.configure(freeze, overheat, rate), |n| n.configure(freeze, overheat, rate, 10));
-    dash.bench_cycles = benchmark(&mut d, base_cc);
+    let mut r = Runners { native, aot: &mut aot, interp: &mut interp, cycles: [0; 3], calls: 0, mismatches: 0 };
+    r.run(configure);
+    dash.bench_cycles = benchmark(&mut r, base_cc);
 
     // Fresh state for the live demo.
-    d.wasm.reset();
-    *d.native = Monitors::new();
-    let cfg = d.run("configure", |w| w.configure(freeze, overheat, rate), |n| n.configure(freeze, overheat, rate, 10));
+    *r.native = Monitors::new();
+    r.aot.reset();
+    if let Err(e) = r.interp.reset() {
+        defmt::panic!("wasmi reset: {}", defmt::Display2Format(&e));
+    }
+    let cfg = r.run(configure);
     if cfg != 0 {
         warn!("configure failed: {=u32:#x}", cfg);
     }
@@ -203,38 +309,38 @@ async fn main(_spawner: Spawner) {
     loop {
         let t = now_s();
         let mut mask = 0;
-
         let mut redraw = false;
+
         let pressed = button.is_high();
         if pressed && !last_button {
             door_open = !door_open;
             redraw = true;
             dash.door_open = door_open;
             dash.door_since = t;
-            mask |= d.run("door", |w| w.door_event(door_open, t), |n| n.door_event(door_open, t));
-            info!("door {} -> {} [cycles wasm {} / native {}]",
-                if door_open { "opened" } else { "closed" }, Alerts(mask), d.last_cycles.0, d.last_cycles.1);
+            mask |= r.run(Op::Door { open: door_open, t });
+            info!("door {} -> {} [cycles native {} / AoT {} / wasmi {}]",
+                if door_open { "opened" } else { "closed" }, Alerts(mask), r.cycles[NATIVE], r.cycles[AOT], r.cycles[WASMI]);
         }
         last_button = pressed;
 
         if ticks % 5 == 0 {
             let cc = read_cc();
-            let m = d.run("temp", |w| w.temp_reading(cc, t), |n| n.temp_reading(cc, t));
-            let (cw, cn) = d.last_cycles;
+            mask |= r.run(Op::Temp { cc, t });
+            let c = r.cycles;
             dash.push_temp(cc);
-            dash.live_cycles = (cw, cn);
+            dash.live_cycles = c;
             redraw = true;
-            mask |= d.run("tick", |w| w.tick(t), |n| n.tick(t)) | m;
-            info!("{=u32:02}:{=u32:02}:{=u32:02} temp {} cC -> {} [cycles wasm {} / native {}] mismatches {}",
-                (t / 3600) % 24, (t / 60) % 60, t % 60, cc, Alerts(mask), cw, cn, d.mismatches);
+            mask |= r.run(Op::Tick { t });
+            info!("{=u32:02}:{=u32:02}:{=u32:02} temp {} cC -> {} [cycles native {} / AoT {} / wasmi {}] mismatches {}",
+                (t / 3600) % 24, (t / 60) % 60, t % 60, cc, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], r.mismatches);
             green.toggle();
         }
 
         if redraw {
             dash.clock_s = t;
             dash.record(mask, t);
-            dash.calls = d.calls;
-            dash.mismatches = d.mismatches;
+            dash.calls = r.calls;
+            dash.mismatches = r.mismatches;
             dash.draw(&mut display.back());
             display.present().await;
         }

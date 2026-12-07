@@ -1,6 +1,6 @@
 //! 2.4" QVGA panel of the STM32F429I-DISC1: ILI9341 in RGB-interface mode, scanned out by the LTDC.
 //!
-//! Two 8-bit palette (L8 + CLUT) framebuffers in internal SRAM (2 x 75 KiB): the dashboard is
+//! Two 8-bit palette (L8 + CLUT) framebuffers in external SDRAM (2 x 75 KiB): the dashboard is
 //! redrawn completely into the back buffer and swapped in at vertical blank, so there is no tearing
 //! and no flicker. Panel bring-up follows embassy/examples/stm32f4/src/bin/lcd.rs.
 
@@ -65,6 +65,8 @@ const PALETTE: [RgbColor; 11] = [
 #[repr(C, align(64))]
 struct Fb([u8; W * H]);
 
+/// In SDRAM (memory.x): `Display::new` must only run after the FMC is initialised.
+#[unsafe(link_section = ".sdram")]
 static mut FBS: [Fb; 2] = [Fb([0; W * H]), Fb([0; W * H])];
 
 pub type PanelSpi = Spi<'static, Blocking, Master>;

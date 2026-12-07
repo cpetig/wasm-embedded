@@ -37,6 +37,7 @@ fn main() {
     let mut page_size: u64 = 65536;
     let mut globals: Vec<u32> = Vec::new();
     let mut data = Vec::new();
+    let mut bulk_memory_ops = 0usize;
 
     for payload in Parser::new(0).parse_all(&wasm) {
         match payload.unwrap() {
@@ -86,6 +87,13 @@ fn main() {
                     }
                 }
             }
+            Payload::CodeSectionEntry(body) => {
+                for op in body.get_operators_reader().unwrap() {
+                    if matches!(op.unwrap(), Operator::MemoryCopy { .. } | Operator::MemoryFill { .. }) {
+                        bulk_memory_ops += 1;
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -98,6 +106,8 @@ fn main() {
     writeln!(src, "/// Size of monitors.wasm and of synth's Thumb-2 .text for it (bytes).").unwrap();
     writeln!(src, "pub const WASM_BYTES: usize = {};", wasm.len()).unwrap();
     writeln!(src, "pub const AOT_TEXT_BYTES: usize = {aot_text};").unwrap();
+    writeln!(src, "/// Number of memory.copy/memory.fill instructions in the module (0 for an MVP build).").unwrap();
+    writeln!(src, "pub const BULK_MEMORY_OPS: usize = {bulk_memory_ops};").unwrap();
     writeln!(src, "/// Initial values of the globals table (R9), one word per 32-bit slot.").unwrap();
     writeln!(src, "pub const GLOBALS_INIT: [u32; {}] = {:?};", globals.len(), globals).unwrap();
     writeln!(src, "/// Active data segments of memory 0: (offset, bytes).").unwrap();

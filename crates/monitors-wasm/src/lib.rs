@@ -7,7 +7,7 @@
 
 use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
-use monitors_core::Monitors;
+use monitors_core::{DOOR_MAX_OPEN_S, Monitors};
 
 static mut MON: MaybeUninit<Monitors> = MaybeUninit::uninit();
 
@@ -23,15 +23,12 @@ pub extern "C" fn mon_init() {
     unsafe { (*addr_of_mut!(MON)).write(Monitors::new()) };
 }
 
-/// Thresholds in centidegrees; returns 0 or `E_CONFIG`.
+/// Thresholds in centidegrees; returns 0 or `E_CONFIG`. The door timeout is the fixed
+/// `DOOR_MAX_OPEN_S`, keeping every export within the firmware's three-argument trampoline.
 #[unsafe(no_mangle)]
 pub extern "C" fn mon_configure(freeze_cc: i32, overheat_cc: i32, rate_cc: i32) -> u32 {
     mon().configure(freeze_cc, overheat_cc, rate_cc, DOOR_MAX_OPEN_S)
 }
-
-/// The door may stay open this long before `A_DOOR_OPEN_TOO_LONG`. Kept out of the
-/// export signature so every export fits the firmware's three-argument trampoline.
-const DOOR_MAX_OPEN_S: u32 = 10;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mon_temp(value_cc: i32, time_s: u32) -> u32 {
