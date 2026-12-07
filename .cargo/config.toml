@@ -1,7 +1,7 @@
 # Linear memory of each wasm module: one 64 KiB page, shadow stack first (so an overflow traps
 # below 0 instead of corrupting statics). The stack size is set per crate in build.rs. For the
 # components, meld then packs everything into one byte-granular memory (see scripts/pipeline.sh).
-[target.wasm32-unknown-unknown]
+[target.'cfg(target_family = "wasm")']
 rustflags = [
   "-C", "link-arg=--initial-memory=65536",
   "-C", "link-arg=--max-memory=65536",
@@ -13,3 +13,10 @@ rustflags = [
   # calls are then i32-only. Remove once synth marshals AAPCS register pairs.
   "-C", "llvm-args=-inline-threshold=5000",
 ]
+
+# The components are built for wasm32-wasip2, where rustc links through wasm-component-ld and
+# emits components directly. They are no_std and import nothing from WASI. The target defaults
+# would make every address `__memory_base`-relative (PIC) and link WASI's reactor start-up code
+# (an `_initialize` that meld turns into a start function); neither is wanted here.
+[target.wasm32-wasip2]
+rustflags = ["-C", "relocation-model=static", "-C", "link-self-contained=no"]

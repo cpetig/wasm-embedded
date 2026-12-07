@@ -18,28 +18,35 @@ SAFETY="${SAFETY:-software}"
 BULK_MEMORY="${BULK_MEMORY:-0}"
 MODULE="${MODULE:-components}"
 MELD="$ROOT/tools/bin/meld"
-REL="$ROOT/target/wasm32-unknown-unknown/release"
-WASM_ARGS=()
-if [[ "$BULK_MEMORY" == 0 ]]; then
-  # Appended to the rustflags in .cargo/config.toml (cargo merges config arrays). build-std is
-  # passed here, not in config, so it cannot leak into the firmware build.
-  WASM_ARGS=(--config 'target.wasm32-unknown-unknown.rustflags=["-C", "target-cpu=mvp"]'
-             -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compiler-builtins-mem)
-fi
+TARGET_DIR="$ROOT/target"
+# Sets WASM_ARGS: extra cargo arguments for the wasm target $1.
+wasm_args() {
+  WASM_ARGS=()
+  if [[ "$BULK_MEMORY" == 0 ]]; then
+    # Appended to the rustflags in .cargo/config.toml (cargo merges config arrays). build-std is
+    # passed here, not in config, so it cannot leak into the firmware build.
+    WASM_ARGS=(--config "target.$1.rustflags=[\"-C\", \"target-cpu=mvp\"]"
+               -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compiler-builtins-mem)
+  fi
+}
 mkdir -p "$OUT"
 
 if [[ "$MODULE" == single ]]; then
   echo "== 1/3 cargo: monitors-wasm -> wasm32 core module (bulk-memory=$BULK_MEMORY)"
+  wasm_args wasm32-unknown-unknown
   cargo build --manifest-path "$ROOT/Cargo.toml" --release -p monitors-wasm --target wasm32-unknown-unknown "${WASM_ARGS[@]}"
-  cp "$REL/monitors_wasm.wasm" "$OUT/monitors.wasm"
+  cp "$TARGET_DIR/wasm32-unknown-unknown/release/monitors_wasm.wasm" "$OUT/monitors.wasm"
 else
   CM="$OUT/cm"
   mkdir -p "$CM"
-  echo "== 1/3 cargo + wasm-tools + wac + meld: four components -> one core module (bulk-memory=$BULK_MEMORY)"
-  cargo build --manifest-path "$ROOT/Cargo.toml" --release --target wasm32-unknown-unknown "${WASM_ARGS[@]}" \
+  echo "== 1/3 cargo + wac + meld: four components -> one core module (bulk-memory=$BULK_MEMORY)"
+  # For wasm32-wasip2 rustc links through wasm-component-ld, so the output already is a component.
+  # The components are no_std and import nothing from WASI.
+  wasm_args wasm32-wasip2
+  cargo build --manifest-path "$ROOT/Cargo.toml" --release --target wasm32-wasip2 "${WASM_ARGS[@]}" \
     -p monitors-temp-cm -p monitors-door-cm -p monitors-alert-cm -p monitors-hub-cm
   for c in temp door alert hub; do
-    wasm-tools component new "$REL/monitors_${c}_cm.wasm" -o "$CM/$c.wasm"
+    cp "$TARGET_DIR/wasm32-wasip2/release/monitors_${c}_cm.wasm" "$CM/$c.wasm"
   done
   # Plain components, the composition also runs in any component runtime (e.g. Wasmtime).
   wac plug "$CM/hub.wasm" --plug "$CM/temp.wasm" --plug "$CM/door.wasm" --plug "$CM/alert.wasm" -o "$CM/composed.wasm"

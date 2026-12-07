@@ -26,7 +26,7 @@ for repo in wohl relay; do
   ln -sfn "$EXTSRC/$repo" "$ROOT/third_party/$repo"
 done
 
-rustup target add wasm32-unknown-unknown thumbv7em-none-eabihf
+rustup target add wasm32-unknown-unknown wasm32-wasip2 thumbv7em-none-eabihf
 command -v wasm-tools >/dev/null || cargo install wasm-tools --locked
 # wac 0.12.0: composes in --plug order. Its locked dependencies don't build on nightly, hence stable.
 if [[ "$(wac --version 2>/dev/null)" != "wac-cli 0.12.0" ]]; then

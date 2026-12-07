@@ -49,6 +49,10 @@ fn main() {
                     panic!("monitors.wasm has imports; build.rs does not handle them yet");
                 }
             }
+            Payload::StartSection { .. } => {
+                // wasmi would run it at instantiation, the AoT path would silently skip it.
+                panic!("monitors.wasm has a start function; build.rs does not run it");
+            }
             Payload::MemorySection(r) => {
                 for m in r {
                     let m = m.unwrap();

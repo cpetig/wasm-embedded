@@ -44,7 +44,7 @@ flowchart LR
 |---|---|
 | `crates/monitors-core` | `no_std` facade over wohl's verified engines: one part per engine, plus the stateless `Hub` that wires them. `Hub` is generic over the parts, so the native reference and the hub component share its code. |
 | `wit/monitors.wit` | The four scalar interfaces (`temp`, `door`, `alert`, `monitors`) and the component worlds. |
-| `components/{temp,door,alert,hub}` | The components (wit-bindgen, `no_std`). Each `build.rs` sets the shadow-stack size and keeps relocations for meld. `components/rt` holds the shared panic handler and a refusing allocator. |
+| `components/{temp,door,alert,hub}` | The components (wit-bindgen, `no_std`), built for `wasm32-wasip2`, so rustc emits components directly; they import nothing from WASI. Each `build.rs` sets the shadow-stack size and keeps relocations for meld. `components/rt` holds the shared panic handler and a refusing allocator. |
 | `crates/monitors-wasm` | The same code as one plain core module (`MODULE=single`), for comparison. |
 | `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. `src/interp.rs` runs the same module in wasmi. `src/display.rs` drives the LCD (ILI9341 + LTDC, double-buffered 8-bit palette, framebuffers in SDRAM via `src/sdram.rs`); `src/dashboard.rs` draws it. |
 | `scripts/setup.sh` | Pinned meld/synth binaries (SHA-256 verified), Rust targets, probe-rs, `third_party/` links. |
@@ -83,7 +83,7 @@ Average cycles per temperature reading over the 1000-input boot benchmark, at 16
 
 | wasm module | native | AoT (synth) | wasmi | linear memory |
 |---|---|---|---|---|
-| four components, fused by meld (default) | 14 699 | 43 882 (3.0x) | 178 024 (12.1x) | 27 232 B |
+| four components, fused by meld (default) | 14 699 | 44 716 (3.0x) | 178 040 (12.1x) | 27 232 B |
 | the same, temp placed after door and alert (other `--plug` order) | 14 699 | 50 312 (3.4x) | 178 040 (12.1x) | 27 232 B |
 | one core module (`MODULE=single`) | 14 650 | 42 976 (2.9x) | 175 307 (12.0x) | 64 KiB |
 | one core module, bulk memory (`MODULE=single BULK_MEMORY=1`, before the hub refactor) | 14 716 | 51 175 (3.5x) | 58 793 (4.0x) | 64 KiB |
@@ -111,7 +111,7 @@ Footprint (`.text` + `.rodata` of the firmware, opt-level "s"):
 |---|---|---|
 | firmware without wasmi (Embassy, LCD, defmt, native reference, AoT components) | 84.5 KB | |
 | of which synth's code for the fused components | 19.9 KB, plus 13 KB data segments | 27.2 KB linear memory in CCM |
-| wasmi 2.0.5 (`stable`, `validate`, `auto-dispatch`) | about 600 KB in addition | 96 KB heap |
+| wasmi 2.0.5 (`stable`, `validate`, `auto-dispatch`) | about 600 KB in addition | 95 KB heap |
 
 wasmi compiles the module eagerly at boot, which takes about 10 M cycles.
 
