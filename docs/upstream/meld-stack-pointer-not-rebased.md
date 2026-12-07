@@ -1,3 +1,5 @@
+> Filed as https://github.com/pulseengine/meld/issues/755 on 2026-12-07.
+
 **Title:** `--memory shared --address-rebase`/`--pack-rebase` leaves every component's `__stack_pointer` at its unrebased address; depending on instantiation order one component's shadow stack overwrites another's data
 
 ## Summary
