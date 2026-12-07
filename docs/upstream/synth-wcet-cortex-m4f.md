@@ -1,3 +1,5 @@
+> Filed as https://github.com/pulseengine/synth/issues/1829 on 2026-12-07.
+
 **Title:** wcet: `--emit-wcet` declines every function on `cortex-m4f` with a Cortex-M7 reason; track the `CortexMVariant` follow-up named in `sound_core_class`
 
 ## Summary
