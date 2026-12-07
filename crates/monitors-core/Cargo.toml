@@ -1,0 +1,11 @@
+[package]
+name = "monitors-core"
+description = "Thin scalar facade over wohl's verified temperature, door and alert engines"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+wohl-temp = { path = "../../third_party/wohl/crates/wohl-temp" }
+wohl-door = { path = "../../third_party/wohl/crates/wohl-door" }
+wohl-alert = { path = "../../third_party/wohl/crates/wohl-alert" }

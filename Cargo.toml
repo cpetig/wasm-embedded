@@ -1,0 +1,13 @@
+# Host/wasm-side workspace. The firmware is a separate workspace (firmware/),
+# because it builds for thumbv7em-none-eabihf with its own profile and linker setup.
+[workspace]
+resolver = "3"
+members = ["crates/monitors-core", "crates/monitors-wasm"]
+exclude = ["firmware", "third_party"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false

@@ -1,0 +1,10 @@
+[target.thumbv7em-none-eabihf]
+# STM32F429I-DISC1 (STM32F429ZIT6) through the on-board ST-LINK/V2-1.
+# --connect-under-reset: a plain SWD attach fails on this board (JtagNoDeviceConnected), even with this firmware.
+runner = "probe-rs run --chip STM32F429ZITx --connect-under-reset"
+
+[build]
+target = "thumbv7em-none-eabihf"
+
+[env]
+DEFMT_LOG = "info"

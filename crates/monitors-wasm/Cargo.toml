@@ -1,0 +1,12 @@
+[package]
+name = "monitors-wasm"
+description = "monitors-core as a wasm core module with a scalar C ABI (input to synth)"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+monitors-core = { path = "../monitors-core" }
