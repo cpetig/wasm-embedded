@@ -1,3 +1,5 @@
+> Filed as https://github.com/pulseengine/synth/issues/1828 on 2026-12-07.
+
 **Title:** perf: ARM `memory.copy`/`memory.fill` lower to a byte loop (7 / 5 instructions per byte), so an interpreter with a native memmove keeps up with AoT on copy-heavy code
 
 ## Summary
@@ -64,6 +66,13 @@ The setup:
   reference.
 - All three engines agreed on every result over thousands of calls.
 - Cycles are measured with DWT CYCCNT, averaged over 1000 temperature readings.
+
+Full setup, with permalinks at commit `28a3f8b` of
+https://github.com/cpetig/wasm-embedded:
+- [`scripts/pipeline.sh`](https://github.com/cpetig/wasm-embedded/blob/28a3f8b/scripts/pipeline.sh) builds the module and runs synth;
+  `BULK_MEMORY=1` gives the first table row, the default gives the second.
+- [`firmware/src/main.rs`](https://github.com/cpetig/wasm-embedded/blob/28a3f8b/firmware/src/main.rs) feeds every input to all three engines.
+- [`firmware/src/synth_abi.rs`](https://github.com/cpetig/wasm-embedded/blob/28a3f8b/firmware/src/synth_abi.rs) is the R9–R11 embedder side.
 
 One reading copies 1632 bytes (`memory.copy` of 96 + 768 + 768 bytes, from
 wohl/relay returning result structs by value).
