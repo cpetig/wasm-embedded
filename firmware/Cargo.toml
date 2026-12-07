@@ -19,6 +19,8 @@ cortex-m = { version = "0.7.6", features = ["critical-section-single-core", "inl
 cortex-m-rt = "0.7.5"
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 static_cell = "2"
+embedded-graphics = "0.8.2"
+heapless = { version = "0.9", default-features = false }
 
 # The *same* verified logic, compiled natively: the reference for the on-target
 # differential check and the cycle-count comparison.

@@ -31,7 +31,7 @@ flowchart LR
 |---|---|
 | `crates/monitors-core` | `no_std` facade over wohl's verified engines. Integer-only API that returns alert bit masks. |
 | `crates/monitors-wasm` | `monitors-core` as a wasm core module with exports `mon_init`, `mon_configure`, `mon_temp`, `mon_door` and `mon_tick`. |
-| `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. |
+| `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. `src/display.rs` drives the LCD (ILI9341 + LTDC, double-buffered 8-bit palette); `src/dashboard.rs` draws it. |
 | `scripts/setup.sh` | Pinned meld/synth binaries (SHA-256 verified), Rust targets, probe-rs, `third_party/` links. |
 | `scripts/pipeline.sh` | Builds the Rust wasm crate, then compiles the module to a Thumb-2 object with synth. |
 | `third_party/{wohl,relay}` | Symlinks to the checkouts in `~/extsrc` (wohl uses `../relay` path dependencies). |
@@ -52,6 +52,11 @@ On the board:
 - The clock starts at 21:59:00, so one minute after reset an opened door triggers
   `door-opened-at-night`. A door left open for more than 10 s triggers `door-open-too-long`.
 - The green LED is a heartbeat. The red LED means an alert was dispatched in the last 5 s.
+- The LCD shows a live dashboard:
+  - the clock, the temperature with a graph of the last ~2 minutes and the overheat threshold;
+  - the door state, and the six alert indicators (lit for 10 s after an alert fires);
+  - cycles per call for AoT-wasm against native, the wasm and Thumb-2 code sizes, and the running
+    differential-check count.
 
 At boot the firmware runs 1000 recorded inputs through both instances and logs the average
 cycles per call for AoT-wasm against native, plus any mismatches.
@@ -112,13 +117,11 @@ three; see `docs/embedder-abi-relocatable-arm.md` in synth.
 
 ## Roadmap
 
-1. **LCD dashboard.** Port `embassy/examples/stm32f4/src/bin/lcd.rs` (LTDC + ILI9341). Show
-   live sensor and alert state, plus the cycles and code-size comparison.
-2. **Interpreter comparison.** Add `wasmi` running the *same* `monitors.wasm`, giving
+1. **Interpreter comparison.** Add `wasmi` running the *same* `monitors.wasm`, giving
    AoT vs interpreter vs native on one screen.
-3. **meld.** Split the facade into separate temp, door and alert components with scalar WIT
+2. **meld.** Split the facade into separate temp, door and alert components with scalar WIT
    interfaces, then fuse them with `meld fuse --memory shared --pack-rebase` before synth.
-4. **Real wohl P3 components.** Use wohl's own `wasm_component.rs` worlds (async, `list<record>`
+3. **Real wohl P3 components.** Use wohl's own `wasm_component.rs` worlds (async, `list<record>`
    results), run through meld and synth. Open points:
    - the canonical-ABI/P3 builtins (task return, realloc), which synth expects from
      `kiln-builtins` and which don't exist yet;

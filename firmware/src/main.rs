@@ -6,12 +6,15 @@
 //! * The clock starts at 21:59:00, so a door opened after one minute triggers "opened at night";
 //!   a door left open > 10 s triggers "open too long".
 //! * Green LED (LD3): heartbeat. Red LED (LD4): an alert was dispatched in the last 5 s.
+//! * The LCD shows a live dashboard: temperature graph, door, alerts, AoT-vs-native cycles.
 //!
 //! Every input is fed to both the AoT-compiled wasm instance and the native instance; the
 //! results are compared live (an on-target differential test) and both are timed with DWT CYCCNT.
 #![no_std]
 #![no_main]
 
+mod dashboard;
+mod display;
 mod synth_abi;
 
 use cortex_m::peripheral::DWT;
@@ -20,11 +23,18 @@ use defmt::{Format, error, info, warn};
 use embassy_executor::Spawner;
 use embassy_stm32::adc::{Adc, SampleTime};
 use embassy_stm32::gpio::{Input, Level, Output, Pull, Speed};
+use embassy_stm32::{bind_interrupts, ltdc, peripherals};
 use embassy_time::{Duration, Instant, Timer};
 use monitors_core::*;
 use static_cell::StaticCell;
 use synth_abi::WasmMonitors;
+use dashboard::Dash;
+use display::Display;
 use {defmt_rtt as _, panic_probe as _};
+
+bind_interrupts!(struct Irqs {
+    LTDC => ltdc::InterruptHandler<peripherals::LTDC>;
+});
 
 const START_OF_DAY_S: u32 = 21 * 3600 + 59 * 60;
 const BENCH_ROUNDS: u32 = 1000;
@@ -61,6 +71,7 @@ struct Dual<'a> {
     wasm: &'a mut WasmMonitors,
     native: &'a mut Monitors,
     mismatches: u32,
+    calls: u32,
     last_cycles: (u32, u32),
 }
 
@@ -72,6 +83,7 @@ impl Dual<'_> {
         let rn = n(self.native);
         let t2 = DWT::cycle_count();
         self.last_cycles = (t1.wrapping_sub(t0), t2.wrapping_sub(t1));
+        self.calls += 1;
         if rw != rn {
             self.mismatches += 1;
             error!("MISMATCH in {}: wasm={=u32:#x} native={=u32:#x}", what, rw, rn);
@@ -81,7 +93,8 @@ impl Dual<'_> {
 }
 
 /// Feed both instances the same deterministic temperature/door trace and compare.
-fn benchmark(d: &mut Dual<'_>, base_cc: i32) {
+/// Returns the average cycles per temperature call: (AoT wasm, native).
+fn benchmark(d: &mut Dual<'_>, base_cc: i32) -> (u32, u32) {
     let (mut cw, mut cn, mut alerts) = (0u64, 0u64, 0u32);
     for i in 0..BENCH_ROUNDS {
         // A sawtooth with occasional jumps: exercises thresholds, rate detection and dedup.
@@ -105,6 +118,7 @@ fn benchmark(d: &mut Dual<'_>, base_cc: i32) {
         (cw * 100 / cn.max(1)) % 100,
         Alerts(alerts)
     );
+    ((cw / BENCH_ROUNDS as u64) as u32, (cn / BENCH_ROUNDS as u64) as u32)
 }
 
 fn clock_config() -> embassy_stm32::Config {
@@ -125,6 +139,16 @@ fn clock_config() -> embassy_stm32::Config {
     config.rcc.apb1_pre = APBPrescaler::Div4;
     config.rcc.apb2_pre = APBPrescaler::Div2;
     config.rcc.sys = Sysclk::Pll1P;
+    // LCD pixel clock: PLLSAI shares the PLL input divider (1 MHz) -> 192 MHz / R4 = 48 MHz,
+    // / 8 = 6 MHz dot clock.
+    config.rcc.pllsai = Some(Pll {
+        prediv: PllPreDiv::Div16,
+        mul: PllMul::Mul192,
+        divp: None,
+        divq: None,
+        divr: Some(PllRDiv::Div4),
+    });
+    config.rcc.lcd_div = Some(ltdc::LcdClockDiv::Div8);
     config
 }
 
@@ -134,6 +158,9 @@ async fn main(_spawner: Spawner) {
     let mut cp = cortex_m::Peripherals::take().unwrap();
     cp.DCB.enable_trace();
     cp.DWT.enable_cycle_counter();
+
+    let (ltdc, spi, cs, dc) = lcd_peripherals!(p, Irqs);
+    let mut display = Display::new(ltdc, spi, cs, dc).await;
 
     let mut green = Output::new(p.PG13, Level::Low, Speed::Low);
     let mut red = Output::new(p.PG14, Level::Low, Speed::Low);
@@ -155,9 +182,10 @@ async fn main(_spawner: Spawner) {
     info!("internal temperature at boot: {} cC", base_cc);
     let (freeze, overheat, rate) = (500, base_cc + 300, 150);
 
-    let mut d = Dual { wasm: &mut wasm, native, mismatches: 0, last_cycles: (0, 0) };
+    let mut dash = Dash::new(overheat, rate);
+    let mut d = Dual { wasm: &mut wasm, native, mismatches: 0, calls: 0, last_cycles: (0, 0) };
     d.run("configure", |w| w.configure(freeze, overheat, rate), |n| n.configure(freeze, overheat, rate, 10));
-    benchmark(&mut d, base_cc);
+    dash.bench_cycles = benchmark(&mut d, base_cc);
 
     // Fresh state for the live demo.
     d.wasm.reset();
@@ -176,9 +204,13 @@ async fn main(_spawner: Spawner) {
         let t = now_s();
         let mut mask = 0;
 
+        let mut redraw = false;
         let pressed = button.is_high();
         if pressed && !last_button {
             door_open = !door_open;
+            redraw = true;
+            dash.door_open = door_open;
+            dash.door_since = t;
             mask |= d.run("door", |w| w.door_event(door_open, t), |n| n.door_event(door_open, t));
             info!("door {} -> {} [cycles wasm {} / native {}]",
                 if door_open { "opened" } else { "closed" }, Alerts(mask), d.last_cycles.0, d.last_cycles.1);
@@ -189,10 +221,22 @@ async fn main(_spawner: Spawner) {
             let cc = read_cc();
             let m = d.run("temp", |w| w.temp_reading(cc, t), |n| n.temp_reading(cc, t));
             let (cw, cn) = d.last_cycles;
+            dash.push_temp(cc);
+            dash.live_cycles = (cw, cn);
+            redraw = true;
             mask |= d.run("tick", |w| w.tick(t), |n| n.tick(t)) | m;
             info!("{=u32:02}:{=u32:02}:{=u32:02} temp {} cC -> {} [cycles wasm {} / native {}] mismatches {}",
                 (t / 3600) % 24, (t / 60) % 60, t % 60, cc, Alerts(mask), cw, cn, d.mismatches);
             green.toggle();
+        }
+
+        if redraw {
+            dash.clock_s = t;
+            dash.record(mask, t);
+            dash.calls = d.calls;
+            dash.mismatches = d.mismatches;
+            dash.draw(&mut display.back());
+            display.present().await;
         }
 
         if mask & A_SENT != 0 {
