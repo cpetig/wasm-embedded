@@ -28,6 +28,10 @@ done
 
 rustup target add wasm32-unknown-unknown thumbv7em-none-eabihf
 command -v wasm-tools >/dev/null || cargo install wasm-tools --locked
-command -v wac        >/dev/null || cargo install wac-cli --locked
+# wac 0.12.0: composes in --plug order. Its locked dependencies don't build on nightly, hence stable.
+if [[ "$(wac --version 2>/dev/null)" != "wac-cli 0.12.0" ]]; then
+  rustup toolchain install stable --profile minimal
+  cargo +stable install wac-cli --version 0.12.0 --locked --force
+fi
 command -v probe-rs  >/dev/null || cargo install probe-rs-tools --locked
 echo "setup done: $("$ROOT/tools/bin/meld" --version), $("$ROOT/tools/bin/synth" --version)"

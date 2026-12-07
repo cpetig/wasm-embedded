@@ -70,8 +70,10 @@ fn gen_ops() -> Vec<Op> {
 #[test]
 fn native_wasmtime_wasmi_agree() {
     let r = root();
-    let component = r.join("build/cm/composed.wasm");
-    let fused = r.join("build/monitors.wasm");
+    // DIFFTEST_COMPONENT / DIFFTEST_FUSED override the inputs, e.g. to check other compositions.
+    let path = |var: &str, default: &str| std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| r.join(default));
+    let component = path("DIFFTEST_COMPONENT", "build/cm/composed.wasm");
+    let fused = path("DIFFTEST_FUSED", "build/monitors.wasm");
     if !component.exists() || !fused.exists() {
         eprintln!(
             "SKIP: {} or {} missing; run scripts/pipeline.sh first",
