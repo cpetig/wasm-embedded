@@ -1,9 +1,13 @@
 # wasm-embedded: verified wasm components, AoT-compiled onto a Cortex-M4F
 
 This demo runs PulseEngine's **wohl** home monitors (temperature, door and alert dispatch) on an
-**STM32F429I-DISC1** under **Embassy**. The monitors are compiled from Rust to WebAssembly, then
-AoT-compiled to Thumb-2 by **synth**. No wasm runtime ships in the firmware: the module becomes
-ordinary machine code inside the image, but keeps its sandbox (bounds-checked linear memory in its
+**STM32F429I-DISC1** under **Embassy**. The monitors are four WebAssembly components written in Rust:
+- `temp`, `door` and `alert` each wrap one of wohl's verified engines;
+- `hub` imports the three and exports what the firmware calls.
+
+**wac** composes them into one component, **meld** fuses that into one core module, and **synth**
+AoT-compiles the module to Thumb-2. No wasm runtime ships in the firmware: the components become
+ordinary machine code inside the image, but keep their sandbox (bounds-checked linear memory in its
 own RAM region, no imports).
 
 Two references run alongside it:
@@ -20,8 +24,13 @@ flowchart LR
         E2[wohl-door engine]
         E3[wohl-alert engine]
     end
-    E1 & E2 & E3 --> CORE[crates/monitors-core<br/>scalar facade]
-    CORE --> WASM[crates/monitors-wasm<br/>wasm32 core module]
+    E1 & E2 & E3 --> CORE[crates/monitors-core<br/>scalar facade + hub logic]
+    CORE --> CT[temp component]
+    CORE --> CD[door component]
+    CORE --> CA[alert component]
+    CORE --> CH[hub component]
+    CT & CD & CA & CH -->|wac plug| COMP[composed component]
+    COMP -->|meld fuse<br/>--memory shared --pack-rebase| WASM[build/monitors.wasm<br/>one core module]
     WASM -->|synth compile<br/>--target cortex-m4f --relocatable| OBJ[build/monitors.o<br/>Thumb-2 ET_REL]
     OBJ -->|linked by rust-lld| FW[firmware/<br/>Embassy on STM32F429]
     CORE -->|rustc, native| FW
@@ -33,18 +42,20 @@ flowchart LR
 
 | Path | What |
 |---|---|
-| `crates/monitors-core` | `no_std` facade over wohl's verified engines. Integer-only API that returns alert bit masks. |
-| `crates/monitors-wasm` | `monitors-core` as a wasm core module with exports `mon_init`, `mon_configure`, `mon_temp`, `mon_door` and `mon_tick`. |
+| `crates/monitors-core` | `no_std` facade over wohl's verified engines: one part per engine, plus the stateless `Hub` that wires them. `Hub` is generic over the parts, so the native reference and the hub component share its code. |
+| `wit/monitors.wit` | The four scalar interfaces (`temp`, `door`, `alert`, `monitors`) and the component worlds. |
+| `components/{temp,door,alert,hub}` | The components (wit-bindgen, `no_std`). Each `build.rs` sets the shadow-stack size and keeps relocations for meld. `components/rt` holds the shared panic handler and a refusing allocator. |
+| `crates/monitors-wasm` | The same code as one plain core module (`MODULE=single`), for comparison. |
 | `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. `src/interp.rs` runs the same module in wasmi. `src/display.rs` drives the LCD (ILI9341 + LTDC, double-buffered 8-bit palette, framebuffers in SDRAM via `src/sdram.rs`); `src/dashboard.rs` draws it. |
 | `scripts/setup.sh` | Pinned meld/synth binaries (SHA-256 verified), Rust targets, probe-rs, `third_party/` links. |
-| `scripts/pipeline.sh` | Builds the Rust wasm crate, then compiles the module to a Thumb-2 object with synth. `SAFETY=` selects synth's bounds checking, `BULK_MEMORY=1` the module variant (see below). |
+| `scripts/pipeline.sh` | Builds the components, composes them (wac), fuses them (meld) and compiles the result to a Thumb-2 object (synth). `MODULE=single` builds the single core module instead, `SAFETY=` selects synth's bounds checking, `BULK_MEMORY=1` the module variant (see below). |
 | `third_party/{wohl,relay}` | Symlinks to the checkouts in `~/extsrc` (wohl uses `../relay` path dependencies). |
 
 ## Quick start
 
 ```sh
 scripts/setup.sh                 # once
-scripts/pipeline.sh              # wasm -> build/monitors.o
+scripts/pipeline.sh              # components -> wac -> meld -> synth -> build/monitors.o
 cd firmware && cargo run --release   # flash + defmt log via the on-board ST-LINK
 ```
 
@@ -70,30 +81,48 @@ cycles per temperature call, plus any mismatches.
 Average cycles per temperature reading over the 1000-input boot benchmark, at 168 MHz.
 `--safety-bounds software` in all rows. All three engines agreed on every result.
 
-| wasm module variant | native | AoT (synth) | wasmi |
-|---|---|---|---|
-| MVP, no bulk memory (default) | 14 716 | 48 681 (3.3x) | 174 854 (11.9x) |
-| rustc defaults, 12 `memory.copy`/`fill` (`BULK_MEMORY=1`) | 14 716 | 51 175 (3.5x) | 58 793 (4.0x) |
+| wasm module | native | AoT (synth) | wasmi | linear memory |
+|---|---|---|---|---|
+| four components, fused by meld (default) | 14 699 | 50 312 (3.4x) | 178 040 (12.1x) | 27 232 B |
+| one core module (`MODULE=single`) | 14 650 | 42 976 (2.9x) | 175 307 (12.0x) | 64 KiB |
+| one core module, bulk memory (`MODULE=single BULK_MEMORY=1`, before the hub refactor) | 14 716 | 51 175 (3.5x) | 58 793 (4.0x) | 64 KiB |
 
-The module variant is what moves the interpreter:
+Notes on the table:
 
-- **The workload is copy-heavy.** wohl's engines return result structs by value, so one
-  temperature reading copies about 1.6 KB (96 + 768 + 768 bytes).
-- **With bulk memory**, those copies are `memory.copy` instructions:
-  - wasmi runs each one as a native `memmove`, so the interpreter barely pays for them;
-  - synth 0.91 lowers them to a byte-at-a-time loop of about 7 instructions per byte.
-- **The MVP variant** turns the copies into calls to compiler-builtins' word-wise `memcpy`, compiled
-  into the module. wasmi then has to interpret that loop, while synth compiles it.
-- **AoT stays about 3.3–3.5x native either way.** The cost is mostly synth's direct instruction
-  selector, which `--relocatable` forces. It keeps most values on the stack and turns every
-  comparison into 0/1 before branching on it. Bounds checks cost only about 2%: `SAFETY=none`
-  measured 3.65x in the bulk-memory variant.
-- **MVP is the default** because its code is the same work in both engines, with no host-native
-  shortcut.
+- **Fusion costs about 17% in the AoT build**, nothing measurable in wasmi. synth's code for the
+  fused module is 19.9 KB instead of 17.7 KB. In the disassembly, many address constants in the
+  temp component no longer fit into an immediate field. Its data now sits above the 13 KiB shared
+  shadow stack, so those addresses need an extra `movw`. Whether this explains all of the
+  difference is not verified.
+- **The bulk-memory variant is what moves the interpreter.** wohl's engines return result
+  structs by value, so one temperature reading copies about 1.6 KB:
+  - with bulk memory, wasmi runs each `memory.copy` as a native `memmove`, while synth 0.91 lowers
+    it to a byte loop of about 7 instructions per byte (synth#1828);
+  - the MVP build, the default, turns the copies into calls to compiler-builtins' word-wise
+    `memcpy`, which both engines have to execute as wasm.
+- **AoT is about 3x native.** Most of that is synth's direct instruction selector, which
+  `--relocatable` forces: it keeps most values on the stack and turns every comparison into 0/1
+  before branching on it. Bounds checks cost only about 2% (`SAFETY=none`).
 
-Memory: wasmi compiles the module eagerly at boot (about 6–8 M cycles) and then uses about 100 KB of
-heap, including the instance's 64 KiB linear memory. The heap is in internal SRAM; the LCD
-framebuffers moved to the board's SDRAM to make room.
+Footprint (`.text` + `.rodata` of the firmware, opt-level "s"):
+
+| | flash | RAM |
+|---|---|---|
+| firmware without wasmi (Embassy, LCD, defmt, native reference, AoT components) | 84.5 KB | |
+| of which synth's code for the fused components | 19.9 KB, plus 13 KB data segments | 27.2 KB linear memory in CCM |
+| wasmi 2.0.5 (`stable`, `validate`, `auto-dispatch`) | about 600 KB in addition | 101 KB heap |
+
+wasmi compiles the module eagerly at boot, which takes about 10 M cycles.
+
+### Host differential test
+
+`cargo test -p difftest --release -- --nocapture` runs 30 000 random operations, crossing several
+nights, through three engines and compares every result:
+- the composed component (`build/cm/composed.wasm`) in Wasmtime 51;
+- the fused core module (`build/monitors.wasm`) in wasmi;
+- the native Rust code.
+
+The test asserts that every alert bit fires at least once.
 
 ### Board bring-up notes
 
@@ -136,11 +165,15 @@ three; see `docs/embedder-abi-relocatable-arm.md` in synth.
 | `synth verify-embedder` refuses any code that writes R9–R11. That check is stricter than the runtime contract, and ordinary Rust code saves and restores those registers. | Cannot be used on this firmware. | The soundness argument above. A real fix would need an LLVM `reserve-r10/r11` or a C-only embedder. |
 | synth 0.91 lowers `memory.copy`/`memory.fill` to byte loops. | Slow bulk copies; with them, wasmi keeps up with AoT. | Default MVP build (`target-cpu=mvp`, `core` rebuilt with `-Zbuild-std`): copies become word-wise `memcpy` calls inside the module. Worth an upstream issue: lower to word copies or call a native `memmove`. |
 | `--emit-stack-depth` declines for `mon_configure` and `mon_temp` (`unknown-sp-move`). | No proven stack bound for those two exports. | They run on the main stack, which has ample headroom. |
+| meld 0.76 `--memory shared` (with `--address-rebase` or `--pack-rebase`) leaves each component's `__stack_pointer` at its unrebased address. Whether that corrupts data depends on the instantiation order of the composed component, and `wac plug` picks that order nondeterministically (3 different compositions in 6 runs here). | 2 of 3 compositions computed wrong results (in wasmi and on the board); found by the host differential test. | `--share-stack`, which places one shadow stack for all components at address 0 explicitly. Correct for all three compositions. |
+| `--share-stack` needs one stack big enough for the deepest chain of calls between components (hub, then temp). | meld warns, because it sums the declared sizes. | temp declares 12 KiB + the hub's 1 KiB (`components/temp/build.rs`). |
+| meld needs `--emit-relocs`, which makes wasm-ld write `.bss` as explicit zero data segments. | Most of the 13 KB of data segments are zeros, in flash and in wasmi's heap. | None yet; `wasm-opt --memory-packing` would strip them. |
+| All components share one linear memory. | The module as a whole is sandboxed, but the components are not isolated from each other. | `meld --memory multi` exists, but synth has no multi-memory lowering for MCUs yet. |
 
 ## Roadmap
 
-1. **meld.** Split the facade into separate temp, door and alert components with scalar WIT
-   interfaces, then fuse them with `meld fuse --memory shared --pack-rebase` before synth.
+1. **Isolation between components.** One memory per component (`meld --memory multi`), each
+   protected by the MPU.
 2. **Real wohl P3 components.** Use wohl's own `wasm_component.rs` worlds (async, `list<record>`
    results), run through meld and synth. Open points:
    - the canonical-ABI/P3 builtins (task return, realloc), which synth expects from

@@ -2,7 +2,7 @@
 # because it builds for thumbv7em-none-eabihf with its own profile and linker setup.
 [workspace]
 resolver = "3"
-members = ["crates/monitors-core", "crates/monitors-wasm", "components/*"]
+members = ["crates/monitors-core", "crates/monitors-wasm", "crates/difftest", "components/*"]
 exclude = ["firmware", "third_party"]
 
 [profile.release]

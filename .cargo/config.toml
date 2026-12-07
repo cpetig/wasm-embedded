@@ -1,7 +1,6 @@
-# Linear-memory budget for the MCU: exactly one 64 KiB wasm page, shadow stack first
-# (so an overflow traps below 0 instead of silently corrupting statics), 16 KiB of it
-# reserved for the wasm shadow stack (set per crate in build.rs). synth requires R10 (memory size) to be a whole
-# number of pages; the firmware places this one page in the F429's 64 KiB CCM RAM.
+# Linear memory of each wasm module: one 64 KiB page, shadow stack first (so an overflow traps
+# below 0 instead of corrupting statics). The stack size is set per crate in build.rs. For the
+# components, meld then packs everything into one byte-granular memory (see scripts/pipeline.sh).
 [target.wasm32-unknown-unknown]
 rustflags = [
   "-C", "link-arg=--initial-memory=65536",

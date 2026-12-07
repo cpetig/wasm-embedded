@@ -1,0 +1,11 @@
+[package]
+name = "difftest"
+description = "Host-side differential test: native vs wasmtime (component) vs wasmi (fused core module)"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+monitors-core = { path = "../monitors-core" }
+wasmtime = "51"
+wasmi = "2.0.5"

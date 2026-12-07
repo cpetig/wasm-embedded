@@ -45,7 +45,11 @@ else
   wac plug "$CM/hub.wasm" --plug "$CM/temp.wasm" --plug "$CM/door.wasm" --plug "$CM/alert.wasm" -o "$CM/composed.wasm"
   # One memory for all four (no isolation between them, see README), packed to the used extent
   # and declared byte-granular (custom-page-sizes proposal) instead of one 64 KiB page.
-  "$MELD" fuse --memory shared --pack-rebase --memory-page-size 1 --exports world --explain -o "$OUT/monitors.wasm" "$CM/composed.wasm" \
+  # --share-stack: one shadow stack for all four (sized in components/temp/build.rs). It is also
+  # needed for correctness with meld 0.76: without it, shared memory keeps each component's
+  # __stack_pointer at its unrebased address, which is only harmless for some instantiation
+  # orders, and wac picks the order nondeterministically.
+  "$MELD" fuse --memory shared --share-stack --memory-page-size 1 --exports world --reproducible --explain -o "$OUT/monitors.wasm" "$CM/composed.wasm" \
     2>&1 | sed -n '/Boundary strategies/,/boundaries:/p;/placed,/p'
 fi
 wasm-tools validate --features wasm3,custom-page-sizes "$OUT/monitors.wasm"

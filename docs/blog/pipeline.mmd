@@ -1,0 +1,15 @@
+%%{init: {"theme": "neutral", "flowchart": {"curve": "basis"}}}%%
+flowchart LR
+    subgraph rust["four components (Rust)"]
+        direction TB
+        T[temp]
+        D[door]
+        A[alert]
+        H[hub]
+    end
+    rust -->|wac plug| C[composed<br/>component]
+    C -->|meld fuse| F[one core<br/>module]
+    C -.-> WT[Wasmtime<br/>host test]
+    F -->|synth compile| O[Thumb-2<br/>object]
+    F -.-> WI[wasmi<br/>on the board]
+    O -->|linked| E[Embassy firmware<br/>STM32F429]

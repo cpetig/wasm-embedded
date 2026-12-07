@@ -28,5 +28,6 @@ done
 
 rustup target add wasm32-unknown-unknown thumbv7em-none-eabihf
 command -v wasm-tools >/dev/null || cargo install wasm-tools --locked
+command -v wac        >/dev/null || cargo install wac-cli --locked
 command -v probe-rs  >/dev/null || cargo install probe-rs-tools --locked
 echo "setup done: $("$ROOT/tools/bin/meld" --version), $("$ROOT/tools/bin/synth" --version)"
