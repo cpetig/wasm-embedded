@@ -158,10 +158,10 @@ wohl's WIT, which the scalar components avoid.
 
 With synth 0.91.0, which needed the components built with `-inline-threshold=5000` (synth#929),
 AoT took 49 507 cycles (3.6x) in an otherwise identical build. With wasmi's heap in SDRAM
-(feature `wasmi-in-sdram`, measurement only) wasmi took 262 764 cycles (19.1x), about 2.3 times
+(feature `wasmi-in-sdram`, measurement only) wasmi took 262 764 cycles (19.1x), about 2.4 times
 faster than Pulley.
 
-**The numbers move by up to about 10% between builds** (native 13.8–14.8 k, AoT 42–50 k), even
+**The numbers move by up to about 20% between builds** (native 13.8–14.8 k, AoT 42–51 k), even
 for the same wasm: code placement in flash interacts with the F4's flash accelerator. Compare
 rows of one build, not across builds.
 
@@ -181,7 +181,7 @@ Notes:
   17.7 KB. The temp-last layout was consistently slower in its build; in its disassembly many
   address constants of the temp component no longer fit into an immediate field.
 - **Wasmtime/Pulley vs wasmi**: Wasmtime has to keep its four 64 KiB memories in SDRAM. With
-  wasmi in SDRAM as well, Pulley is about 2.3x slower than wasmi on this workload. Pulley runs
+  wasmi in SDRAM as well, Pulley is about 2.4x slower than wasmi on this workload. Pulley runs
   the unfused component, so its numbers include the canonical ABI calls between the components.
 - **The bulk-memory variant is what moves wasmi.** wohl's engines return result structs by
   value, so one temperature reading copies about 1.6 KB:
