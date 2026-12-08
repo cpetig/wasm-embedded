@@ -12,7 +12,7 @@ use monitors_core::*;
 
 use crate::display::{Canvas, Pal, W};
 use crate::synth_abi::{AOT_TEXT_BYTES, WASM_BYTES};
-use crate::{AOT, ENGINES, NATIVE, WASMI, WASMTIME};
+use crate::{AOT, ENGINES, NATIVE, P3, WASMI, WASMTIME};
 
 const HISTORY: usize = 110;
 /// An alert indicator stays lit this long after the alert fired.
@@ -194,24 +194,25 @@ impl Dash {
             ("AoT wasm", AOT, Pal::WASM),
             ("wasmi", WASMI, Pal::CYAN),
             ("wasmtime", WASMTIME, Pal::AMBER),
+            ("wohl P3", P3, Pal::GREEN),
         ];
         for (row, (label, e, color)) in rows.into_iter().enumerate() {
-            let yy = y + 12 + row as i32 * 12;
+            let yy = y + 11 + row as i32 * 10;
             text(c, label, 8, yy, &FONT_6X10, Pal::FG);
             if cyc[e] == 0 {
                 text_right(c, "not built in", W as i32 - 8, yy, &FONT_6X10, Pal::DIM);
                 continue;
             }
             // Linear scale: the slowest engine sets the width.
-            fill(c, 62, yy, 1 + (cyc[e] as u64 * 112 / max as u64) as u32, 9, color);
+            fill(c, 62, yy, 1 + (cyc[e] as u64 * 112 / max as u64) as u32, 8, color);
             let mut s: String<24> = String::new();
             let _ = write!(s, "{} us", cyc[e] / CPU_MHZ);
             text_right(c, &s, W as i32 - 8, yy, &FONT_6X10, Pal::FG);
         }
         let b = self.bench_cycles;
         let mut s: String<48> = String::new();
-        let _ = s.push_str("x native:");
-        for (name, e) in [("AoT", AOT), ("wasmi", WASMI), ("wt", WASMTIME)] {
+        let _ = s.push_str("x nat.");
+        for (name, e) in [("AoT", AOT), ("wasmi", WASMI), ("wt", WASMTIME), ("P3", P3)] {
             if b[e] != 0 {
                 let x10 = b[e] as u64 * 10 / b[NATIVE].max(1) as u64;
                 if x10 >= 100 {

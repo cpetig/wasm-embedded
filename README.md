@@ -45,10 +45,10 @@ flowchart LR
 | `crates/monitors-core` | `no_std` facade over wohl's verified engines: one part per engine, plus the stateless `Hub` that wires them. `Hub` is generic over the parts, so the native reference and the hub component share its code. |
 | `wit/monitors.wit` | The four scalar interfaces (`temp`, `door`, `alert`, `monitors`) and the component worlds. |
 | `components/{temp,door,alert,hub}` | The components (wit-bindgen, `no_std`), built for `wasm32-wasip2`, so rustc emits components directly; they import nothing from WASI. Each `build.rs` sets the shadow-stack size and keeps relocations for meld. `components/rt` holds the shared panic handler and a refusing allocator. |
-| `p3/` | wohl's own async (P3) components: their glue `wasm_component.rs` included unchanged, WIT copies with `async func` (`p3/wit`), and `p3/rt` standing in for `std` (no WASI imports). Built by `MODULE=p3 scripts/pipeline.sh`; not on the board yet ([docs/p3-gaps.md](docs/p3-gaps.md)). |
+| `p3/` | wohl's own async (P3) components: their glue `wasm_component.rs` included unchanged, WIT copies with `async func` (`p3/wit`), and `p3/rt` standing in for `std` (no WASI imports). Built by `MODULE=p3 scripts/pipeline.sh`, run on the board with the firmware feature `p3` ([docs/p3-gaps.md](docs/p3-gaps.md)). |
 | `crates/monitors-wasm` | The same code as one plain core module (`MODULE=single`), for comparison. |
 | `crates/difftest` | Host tests: `diff.rs` compares native code, the composed component (Wasmtime) and the fused module (wasmi); `p3.rs` compares wohl's async components in Wasmtime with their fused module in wasmi, the async built-ins provided by the test. |
-| `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. `src/interp.rs` runs the same module in wasmi (feature `wasmi`). `src/pulley.rs` runs the composed component in Wasmtime's Pulley interpreter (feature `wasmtime`, configuration in `src/pulley_config.rs`). `src/heap.rs` provides an SRAM heap for wasmi and an SDRAM heap for Wasmtime. `src/display.rs` drives the LCD (ILI9341 + LTDC, double-buffered 8-bit palette, framebuffers in SDRAM via `src/sdram.rs`); `src/dashboard.rs` draws it. |
+| `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. `src/interp.rs` runs the same module in wasmi (feature `wasmi`). `src/pulley.rs` runs the composed component in Wasmtime's Pulley interpreter (feature `wasmtime`, configuration in `src/pulley_config.rs`). `src/p3.rs` (feature `p3`) runs wohl's own async components, with `build_p3.rs` generating the built-in providers, the funcref tables and the memory layout. `src/heap.rs` provides an SRAM heap for wasmi and an SDRAM heap for Wasmtime. `src/display.rs` drives the LCD (ILI9341 + LTDC, double-buffered 8-bit palette, framebuffers in SDRAM via `src/sdram.rs`); `src/dashboard.rs` draws it. |
 | `pulley-precompile/` | Host tool (own workspace): compiles `build/cm/composed.wasm` to `build/monitors.pulley32.cwasm` with the firmware's Wasmtime configuration. |
 | `scripts/setup.sh` | Pinned meld binary (SHA-256 verified), synth built from a pinned `main` commit, Rust targets, probe-rs, `third_party/` links. |
 | `scripts/pipeline.sh` | Builds the components, composes them (wac), fuses them (meld) and compiles the result to a Thumb-2 object (synth). `MODULE=single` builds the single core module instead, `SAFETY=` selects synth's bounds checking, `BULK_MEMORY=1` the module variant (see below). |
@@ -63,7 +63,8 @@ same Wasmtime source. Without it, build the firmware with `--no-default-features
 ```sh
 scripts/setup.sh                 # once
 scripts/pipeline.sh              # components -> wac -> meld -> synth -> build/monitors.o
-MODULE=p3 scripts/pipeline.sh    # optional: wohl's own async components -> build/p3/ (host only)
+MODULE=p3 scripts/pipeline.sh    # optional: wohl's own async components -> build/p3/,
+                                 #   then build the firmware with --features p3
 cd firmware && cargo run --release   # flash + defmt log via the on-board ST-LINK
 ```
 
@@ -95,6 +96,14 @@ Average cycles per temperature reading over the 1000-input boot benchmark, at 16
 | synth AoT (`main` at `c840aef4`) | meld's fused module, as Thumb-2 | 43 977 | 3.2 |
 | wasmi 2.0.5 | meld's fused module, heap in internal SRAM | 181 771 | 13.2 |
 | Wasmtime 53-dev, Pulley | the composed component (four memories), heap in SDRAM | 632 436 | 45.8 |
+
+**wohl's own async components** (firmware feature `p3`, after `MODULE=p3 scripts/pipeline.sh`):
+wohl's temp, door and alert components with their glue unchanged, fused by meld with one memory
+each and AoT-compiled by synth. The firmware provides the async built-ins (`src/p3.rs`) and runs
+the same hub logic on top of them (`Hub<P3Parts>`), so they join the differential check. In a
+build with all five engines: native 13 851, AoT 43 967, **p3 105 753 (7.6x)**, 0 mismatches. The
+three 64 KiB memories are in SDRAM; the per-call cost also includes the lists and records of
+wohl's WIT, which the scalar components avoid.
 
 With synth 0.91.0, which needed the components built with `-inline-threshold=5000` (synth#929),
 AoT took 49 507 cycles (3.6x) in an otherwise identical build. With wasmi's heap in SDRAM
@@ -208,6 +217,6 @@ three; see `docs/embedder-abi-relocatable-arm.md` in synth.
 1. **Isolation between components.** One memory per component (`meld --memory multi`), each
    protected by the MPU.
 2. **Real wohl P3 components.** Use wohl's own `wasm_component.rs` worlds (async, `list<record>`
-   results), run through meld and synth. A no_std build with no WASI imports, meld `--memory multi`
-   and synth `main` already work on the host; what is missing (synth v0.92, table-reached built-ins,
-   a small runtime for `task.return` and `context.get/set`) is in [docs/p3-gaps.md](docs/p3-gaps.md).
+   results), run through meld and synth. Done for components that never wait (feature `p3`);
+   open: memories in internal RAM, components that really wait (kiln-async), upstream fixes, see
+   [docs/p3-gaps.md](docs/p3-gaps.md).

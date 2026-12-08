@@ -1685,6 +1685,7 @@ dependencies = [
  "heapless",
  "monitors-core",
  "panic-probe",
+ "serde_json",
  "static_cell",
  "stm32-fmc",
  "wasmi",

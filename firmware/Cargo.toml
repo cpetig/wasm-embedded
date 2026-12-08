@@ -40,12 +40,16 @@ monitors-core = { path = "../crates/monitors-core" }
 default = ["wasmi", "wasmtime"]
 wasmi = ["dep:wasmi"]
 wasmtime = ["dep:wasmtime"]
+# wohl's own async components (build/p3, `MODULE=p3 scripts/pipeline.sh`), AoT-compiled, with
+# the async built-ins provided by the firmware (src/p3.rs).
+p3 = []
 # Measurement only: give wasmi the SDRAM heap Wasmtime has to use, to separate the cost of the
 # slower external memory from the cost of the engine.
 wasmi-in-sdram = ["wasmi"]
 
 [build-dependencies]
 wasmparser = "0.264"
+serde_json = "1"
 
 [profile.release]
 debug = 2

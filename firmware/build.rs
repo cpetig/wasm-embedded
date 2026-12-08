@@ -8,6 +8,8 @@ use std::{env, fs};
 
 use wasmparser::{DataKind, Operator, Parser, Payload, ValType};
 
+mod build_p3;
+
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
@@ -31,6 +33,11 @@ fn main() {
     println!("cargo:rustc-link-arg-bins=-Tdefmt.x");
     // The AoT-compiled wasm module: a plain ET_REL Thumb-2 object.
     println!("cargo:rustc-link-arg-bins={}", obj_path.canonicalize().unwrap().display());
+
+    if env::var_os("CARGO_FEATURE_P3").is_some() {
+        build_p3::generate(&manifest, &out);
+    }
+    println!("cargo:rerun-if-changed=build_p3.rs");
 
     let wasm = fs::read(&wasm_path).unwrap();
     let mut pages = None;

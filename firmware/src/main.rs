@@ -26,6 +26,8 @@ mod interp;
 mod pulley;
 #[cfg(feature = "wasmtime")]
 mod pulley_config;
+#[cfg(feature = "p3")]
+mod p3;
 mod sdram;
 mod synth_abi;
 
@@ -139,6 +141,20 @@ wasm_engine!(Interp, |m| {
         defmt::panic!("wasmi reset: {}", defmt::Display2Format(&e));
     }
 });
+#[cfg(feature = "p3")]
+impl Engine for monitors_core::Hub<p3::P3Parts> {
+    fn apply(&mut self, op: Op) -> u32 {
+        match op {
+            Op::Configure { freeze, overheat, rate } => self.configure(freeze, overheat, rate, DOOR_MAX_OPEN_S),
+            Op::Temp { cc, t } => self.temp_reading(cc, t),
+            Op::Door { open, t } => self.door_event(open, t),
+            Op::Tick { t } => self.tick(t),
+        }
+    }
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+}
 #[cfg(feature = "wasmtime")]
 wasm_engine!(pulley::Pulley, |m| {
     if let Err(e) = m.reset() {
@@ -151,8 +167,10 @@ pub const NATIVE: usize = 0;
 pub const AOT: usize = 1;
 pub const WASMI: usize = 2;
 pub const WASMTIME: usize = 3;
-pub const ENGINES: usize = 4;
-pub const ENGINE_NAMES: [&str; ENGINES] = ["native", "AoT", "wasmi", "wasmtime"];
+/// wohl's own async components, AoT (feature `p3`).
+pub const P3: usize = 4;
+pub const ENGINES: usize = 5;
+pub const ENGINE_NAMES: [&str; ENGINES] = ["native", "AoT", "wasmi", "wasmtime", "p3"];
 
 /// Runs every op on all engines, times each, and checks they agree.
 struct Runners<'a> {
@@ -184,8 +202,8 @@ impl Runners<'_> {
         if !ok {
             self.mismatches += 1;
             error!(
-                "MISMATCH {}: native {=u32:#x} AoT {=u32:#x} wasmi {=u32:#x} wasmtime {=u32:#x}",
-                op, res[NATIVE], res[AOT], res[WASMI], res[WASMTIME]
+                "MISMATCH {}: native {=u32:#x} AoT {=u32:#x} wasmi {=u32:#x} wasmtime {=u32:#x} p3 {=u32:#x}",
+                op, res[NATIVE], res[AOT], res[WASMI], res[WASMTIME], res[P3]
             );
         }
         res[AOT]
@@ -327,6 +345,19 @@ async fn main(_spawner: Spawner) {
         pulley
     };
 
+    #[cfg(feature = "p3")]
+    let mut p3_hub = {
+        let t0 = DWT::cycle_count();
+        let parts = p3::P3Parts::instantiate().unwrap();
+        info!(
+            "p3 instance up (wohl's own async components): {} cycles; module {} B, Thumb-2 {} B",
+            DWT::cycle_count().wrapping_sub(t0),
+            p3::P3Parts::wasm_bytes(),
+            p3::P3Parts::aot_text_bytes()
+        );
+        monitors_core::Hub(parts)
+    };
+
     let base_cc = read_cc();
     info!("internal temperature at boot: {} cC", base_cc);
     let (freeze, overheat, rate) = (500, base_cc + 300, 150);
@@ -345,6 +376,10 @@ async fn main(_spawner: Spawner) {
             Some(&mut pulley),
             #[cfg(not(feature = "wasmtime"))]
             None,
+            #[cfg(feature = "p3")]
+            Some(&mut p3_hub),
+            #[cfg(not(feature = "p3"))]
+            None,
         ],
         cycles: [0; ENGINES],
         calls: 0,
@@ -352,6 +387,11 @@ async fn main(_spawner: Spawner) {
     };
     r.run(configure);
     dash.bench_cycles = benchmark(&mut r, base_cc);
+
+    #[cfg(feature = "p3")]
+    if !p3::P3Parts::tables_intact() {
+        defmt::panic!("p3: a component's stack ran into the funcref tables at the bottom of memory 0");
+    }
 
     // Fresh state for the live demo.
     r.reset();
@@ -378,8 +418,8 @@ async fn main(_spawner: Spawner) {
             dash.door_since = t;
             mask |= r.run(Op::Door { open: door_open, t });
             let c = r.cycles;
-            info!("door {} -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {}]",
-                if door_open { "opened" } else { "closed" }, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME]);
+            info!("door {} -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {} / p3 {}]",
+                if door_open { "opened" } else { "closed" }, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME], c[P3]);
         }
         last_button = pressed;
 
@@ -391,8 +431,8 @@ async fn main(_spawner: Spawner) {
             dash.live_cycles = c;
             redraw = true;
             mask |= r.run(Op::Tick { t });
-            info!("{=u32:02}:{=u32:02}:{=u32:02} temp {} cC -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {}] mismatches {}",
-                (t / 3600) % 24, (t / 60) % 60, t % 60, cc, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME], r.mismatches);
+            info!("{=u32:02}:{=u32:02}:{=u32:02} temp {} cC -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {} / p3 {}] mismatches {}",
+                (t / 3600) % 24, (t / 60) % 60, t % 60, cc, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME], c[P3], r.mismatches);
             green.toggle();
         }
 

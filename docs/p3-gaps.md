@@ -62,7 +62,23 @@ or Gale's executor.
 
 ### Co-development steps
 
-Status: steps 1–3 are done, and so is the host half of step 5 (`crates/difftest/tests/p3.rs`).
+Status (2026-12-08): steps 1–3 and 5 are done. wohl's components run on the board (firmware
+feature `p3`, 105 753 cycles per temperature reading, 7.6x native, 0 mismatches against the native
+reference) and on the host (`crates/difftest/tests/p3.rs`, against Wasmtime).
+
+Step 4 turned out not to be needed for the firmware: on synth's relocatable path the embedder fills
+the funcref tables at `R11 + 0` anyway (synth emits no table contents), so `build_p3.rs` puts the
+firmware's own function for `[task-return]11` etc. into those slots. Resolving the table in meld
+(meld#757) would still remove the tables and their overlap with memory 0.
+
+What the firmware learned along the way:
+- The table region (60 code pointers + 60 type ids = 480 bytes) sits at the bottom of memory 0,
+  i.e. at the far end of that component's shadow stack (stack-first). The firmware checks after
+  the benchmark that it is intact.
+- `task.return` has to copy the result out during the call: the guest frees its list right after.
+  The caller tells the runtime which WIT type to expect, since the import map doesn't (meld#756).
+- Memories 1..n come as 64 KiB PROGBITS sections; they are renamed into `.sdram.*` so they don't
+  cost flash. Custom page sizes per memory would let them fit into internal RAM.
 Issues filed: meld#756 (task-return names), meld#757 (resolve the fixup table), wohl#140 (WIT and
 std glue).
 
