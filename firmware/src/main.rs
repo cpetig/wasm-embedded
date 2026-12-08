@@ -30,6 +30,8 @@ mod pulley_config;
 mod p3;
 mod sdram;
 mod synth_abi;
+#[cfg(feature = "wasm2c")]
+mod w2c;
 
 use cortex_m::peripheral::DWT;
 use cortex_m_rt::{ExceptionFrame, exception};
@@ -155,6 +157,8 @@ impl Engine for monitors_core::Hub<p3::P3Parts> {
         self.0.reset();
     }
 }
+#[cfg(feature = "wasm2c")]
+wasm_engine!(w2c::W2c, |m| m.reset());
 #[cfg(feature = "wasmtime")]
 wasm_engine!(pulley::Pulley, |m| {
     if let Err(e) = m.reset() {
@@ -169,8 +173,10 @@ pub const WASMI: usize = 2;
 pub const WASMTIME: usize = 3;
 /// wohl's own async components, AoT (feature `p3`).
 pub const P3: usize = 4;
-pub const ENGINES: usize = 5;
-pub const ENGINE_NAMES: [&str; ENGINES] = ["native", "AoT", "wasmi", "wasmtime", "p3"];
+/// wabt's wasm2c output compiled by clang (feature `wasm2c`).
+pub const W2C: usize = 5;
+pub const ENGINES: usize = 6;
+pub const ENGINE_NAMES: [&str; ENGINES] = ["native", "AoT", "wasmi", "wasmtime", "p3", "wasm2c"];
 
 /// Runs every op on all engines, times each, and checks they agree.
 struct Runners<'a> {
@@ -202,8 +208,8 @@ impl Runners<'_> {
         if !ok {
             self.mismatches += 1;
             error!(
-                "MISMATCH {}: native {=u32:#x} AoT {=u32:#x} wasmi {=u32:#x} wasmtime {=u32:#x} p3 {=u32:#x}",
-                op, res[NATIVE], res[AOT], res[WASMI], res[WASMTIME], res[P3]
+                "MISMATCH {}: native {=u32:#x} AoT {=u32:#x} wasmi {=u32:#x} wasmtime {=u32:#x} p3 {=u32:#x} wasm2c {=u32:#x}",
+                op, res[NATIVE], res[AOT], res[WASMI], res[WASMTIME], res[P3], res[W2C]
             );
         }
         res[AOT]
@@ -358,6 +364,14 @@ async fn main(_spawner: Spawner) {
         monitors_core::Hub(parts)
     };
 
+    #[cfg(feature = "wasm2c")]
+    let mut w2c = {
+        let t0 = DWT::cycle_count();
+        let w2c = w2c::W2c::instantiate().unwrap();
+        info!("wasm2c instance up (clang {}): {} cycles", env!("W2C_OPT_LEVEL"), DWT::cycle_count().wrapping_sub(t0));
+        w2c
+    };
+
     let base_cc = read_cc();
     info!("internal temperature at boot: {} cC", base_cc);
     let (freeze, overheat, rate) = (500, base_cc + 300, 150);
@@ -379,6 +393,10 @@ async fn main(_spawner: Spawner) {
             #[cfg(feature = "p3")]
             Some(&mut p3_hub),
             #[cfg(not(feature = "p3"))]
+            None,
+            #[cfg(feature = "wasm2c")]
+            Some(&mut w2c),
+            #[cfg(not(feature = "wasm2c"))]
             None,
         ],
         cycles: [0; ENGINES],
@@ -418,8 +436,8 @@ async fn main(_spawner: Spawner) {
             dash.door_since = t;
             mask |= r.run(Op::Door { open: door_open, t });
             let c = r.cycles;
-            info!("door {} -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {} / p3 {}]",
-                if door_open { "opened" } else { "closed" }, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME], c[P3]);
+            info!("door {} -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {} / p3 {} / wasm2c {}]",
+                if door_open { "opened" } else { "closed" }, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME], c[P3], c[W2C]);
         }
         last_button = pressed;
 
@@ -431,8 +449,8 @@ async fn main(_spawner: Spawner) {
             dash.live_cycles = c;
             redraw = true;
             mask |= r.run(Op::Tick { t });
-            info!("{=u32:02}:{=u32:02}:{=u32:02} temp {} cC -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {} / p3 {}] mismatches {}",
-                (t / 3600) % 24, (t / 60) % 60, t % 60, cc, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME], c[P3], r.mismatches);
+            info!("{=u32:02}:{=u32:02}:{=u32:02} temp {} cC -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {} / p3 {} / wasm2c {}] mismatches {}",
+                (t / 3600) % 24, (t / 60) % 60, t % 60, cc, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME], c[P3], c[W2C], r.mismatches);
             green.toggle();
         }
 

@@ -43,6 +43,9 @@ wasmtime = ["dep:wasmtime"]
 # wohl's own async components (build/p3, `MODULE=p3 scripts/pipeline.sh`), AoT-compiled, with
 # the async built-ins provided by the firmware (src/p3.rs).
 p3 = []
+# The same fused module translated to C by wabt's wasm2c and compiled by clang (needs wasm2c,
+# wasm-tools and clang on PATH): the comparison point for synth's AoT output.
+wasm2c = []
 # Measurement only: give wasmi the SDRAM heap Wasmtime has to use, to separate the cost of the
 # slower external memory from the cost of the engine.
 wasmi-in-sdram = ["wasmi"]

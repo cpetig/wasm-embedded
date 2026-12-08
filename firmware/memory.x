@@ -21,6 +21,12 @@ SECTIONS
     KEEP(*(.wasm_linmem .wasm_linmem.*));
   } > CCMRAM
 
+  /* Linear memory of the wasm2c engine (feature `wasm2c`), next to synth's in CCM. */
+  .w2c_linmem (NOLOAD) : ALIGN(8)
+  {
+    KEEP(*(.w2c_linmem .w2c_linmem.*));
+  } > CCMRAM
+
   /* LCD framebuffers. Never touched before the FMC is initialised, hence NOLOAD (no zeroing). */
   .sdram (NOLOAD) : ALIGN(64)
   {

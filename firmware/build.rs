@@ -9,6 +9,7 @@ use std::{env, fs};
 use wasmparser::{DataKind, Operator, Parser, Payload, ValType};
 
 mod build_p3;
+mod build_w2c;
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -119,6 +120,10 @@ fn main() {
     }
 
     let linmem_bytes = pages.expect("module declares no memory") * page_size;
+    if env::var_os("CARGO_FEATURE_WASM2C").is_some() {
+        build_w2c::generate(&manifest, &out, &wasm_path, linmem_bytes as usize);
+    }
+    println!("cargo:rerun-if-changed=build_w2c.rs");
     let aot_text = elf32_section_size(&fs::read(&obj_path).unwrap(), ".text");
     let mut src = String::new();
     writeln!(src, "/// Linear-memory size in bytes (R10).").unwrap();
