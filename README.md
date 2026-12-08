@@ -97,6 +97,25 @@ Average cycles per temperature reading over the 1000-input boot benchmark, at 16
 | wasmi 2.0.5 | meld's fused module, heap in internal SRAM | 181 771 | 13.2 |
 | Wasmtime 53-dev, Pulley | the composed component (four memories), heap in SDRAM | 632 436 | 45.8 |
 
+**All seven engines in one build** (`--features p3,wasm2c,multi`, after the pipeline for each
+`MODULE`), 0 mismatches:
+
+| engine | what runs | cycles | x native |
+|---|---|---|---|
+| native Rust | `monitors-core` | 14 787 | 1 |
+| wasm2c + clang `-Os` (feature `wasm2c`) | the fused module, translated to C; explicit bounds checks | 31 501 | 2.1 |
+| synth AoT, one shared memory | the fused module (default pipeline) | 51 341 | 3.5 |
+| synth AoT, one memory per component (feature `multi`) | `MODULE=multi`: same components, isolated | 58 338 | 3.9 |
+| synth AoT, wohl's own async components (feature `p3`) | `MODULE=p3`, memories in SDRAM | 98 741 | 6.7 |
+| wasmi 2.0.5 | the fused module | 169 476 | 11.5 |
+| Wasmtime 53-dev, Pulley | the composed component | 677 663 | 45.8 |
+
+- **wasm2c + clang is about 1.6x faster than synth** on the same module, with bounds checks and
+  wasm2c's call-depth check on, but its code is larger (27.8 KB at `-Os` vs 19.4 KB).
+- **Isolation costs about 14%** (multi vs shared memory) and 3 KB more RAM, because every component
+  keeps its own stack. synth addresses memories other than memory 0 through link-time constants
+  loaded from a literal pool.
+
 **wohl's own async components** (firmware feature `p3`, after `MODULE=p3 scripts/pipeline.sh`):
 wohl's temp, door and alert components with their glue unchanged, fused by meld with one memory
 each and AoT-compiled by synth. The firmware provides the async built-ins (`src/p3.rs`) and runs
