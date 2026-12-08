@@ -194,15 +194,13 @@ three; see `docs/embedder-abi-relocatable-arm.md` in synth.
 | meld 0.76 `--memory shared` (with `--address-rebase` or `--pack-rebase`) leaves each component's `__stack_pointer` at its unrebased address. Whether that corrupts data depends on the instantiation order of the composed component (the `--plug` order with wac 0.12.0; an older wac 0.7.0-dev build varied it between runs). [meld#755](https://github.com/pulseengine/meld/issues/755). | 2 of 3 compositions computed wrong results (in wasmi and on the board); found by the host differential test. | `--share-stack`, which places one shadow stack for all components at address 0 explicitly. Correct for all three compositions. |
 | `--share-stack` needs one stack big enough for the deepest chain of calls between components (hub, then temp). | meld warns, because it sums the declared sizes. | temp declares 12 KiB + the hub's 1 KiB (`components/temp/build.rs`). |
 | meld needs `--emit-relocs`, which makes wasm-ld write `.bss` as explicit zero data segments. | Most of the 13 KB of data segments are zeros, in flash and in wasmi's heap. | None yet; `wasm-opt --memory-packing` would strip them. |
-| All components share one linear memory. | The module as a whole is sandboxed, but the components are not isolated from each other. | `meld --memory multi` exists, but synth has no multi-memory lowering for MCUs yet. |
+| All components share one linear memory. | The module as a whole is sandboxed, but the components are not isolated from each other. | `meld --memory multi` exists; synth's `--relocatable` path compiles multi-memory modules (one region per memory), the firmware side is not done yet. |
 
 ## Roadmap
 
 1. **Isolation between components.** One memory per component (`meld --memory multi`), each
    protected by the MPU.
 2. **Real wohl P3 components.** Use wohl's own `wasm_component.rs` worlds (async, `list<record>`
-   results), run through meld and synth. Open points:
-   - the canonical-ABI/P3 builtins (task return, realloc), which synth expects from
-     `kiln-builtins` and which don't exist yet;
-   - multi-result and `i64` marshalling (synth #929, #1450);
-   - std/`Mutex` in the current component glue.
+   results), run through meld and synth. A no_std build with no WASI imports, meld `--memory multi`
+   and synth `main` already work on the host; what is missing (synth v0.92, table-reached built-ins,
+   a small runtime for `task.return` and `context.get/set`) is in [docs/p3-gaps.md](docs/p3-gaps.md).
