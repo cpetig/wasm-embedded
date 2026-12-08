@@ -5,6 +5,9 @@
 #   MODULE=components|single    components (default): four components (temp, door, alert, hub),
 #                               composed by wac and fused by meld into build/monitors.wasm.
 #                               single: monitors-wasm, all engines in one core module, no meld.
+#                               multi: the same four components, fused with one memory each
+#                               (isolated from each other); each memory declared with its used size.
+#                               -> build/multi/, the firmware's `multi` engine.
 #                               p3: wohl's own async components (p3/), unmodified glue, fused by
 #                               meld side by side, one memory each (docs/p3-gaps.md). The firmware
 #                               can't run this one yet.
@@ -21,7 +24,7 @@ SAFETY="${SAFETY:-software}"
 BULK_MEMORY="${BULK_MEMORY:-0}"
 MODULE="${MODULE:-components}"
 # p3 doesn't replace the module the firmware links.
-[[ "$MODULE" == p3 ]] && OUT="$ROOT/build/p3"
+[[ "$MODULE" == p3 || "$MODULE" == multi ]] && OUT="$ROOT/build/$MODULE"
 MELD="$ROOT/tools/bin/meld"
 TARGET_DIR="$ROOT/target"
 # Sets WASM_ARGS: extra cargo arguments for the wasm target $1.
@@ -76,11 +79,20 @@ else
   # needed for correctness with meld 0.76: without it, shared memory keeps each component's
   # __stack_pointer at its unrebased address, which is only harmless for some instantiation
   # orders (docs/upstream/meld-stack-pointer-not-rebased.md).
+  if [[ "$MODULE" == multi ]]; then
+    # One memory per component. meld's --memory-page-size needs the packed single memory, so the
+    # memories are shrunk to their used extent afterwards (scripts/shrink-memories.py).
+    "$MELD" fuse --memory multi --exports world --reproducible -o "$CM/multi.wasm" "$CM/composed.wasm" 2>&1 | grep -E '^(error|Error)' || true
+    python3 "$ROOT/scripts/shrink-memories.py" "$CM/multi.wasm" "$OUT/monitors.wasm"
+  else
   "$MELD" fuse --memory shared --share-stack --memory-page-size 1 --exports world --reproducible --explain -o "$OUT/monitors.wasm" "$CM/composed.wasm" \
     2>&1 | sed -n '/Boundary strategies/,/boundaries:/p;/placed,/p'
+  fi
   # Wasmtime/Pulley baseline (firmware feature `wasmtime`): the composed component, precompiled to
   # pulley32 bytecode with the Wasmtime checkout next to this repository.
-  if [[ -d "$ROOT/../wasmtime/crates/wasmtime" ]]; then
+  if [[ "$MODULE" == multi ]]; then
+    : # the Pulley engine uses build/cm/composed.wasm of the default MODULE
+  elif [[ -d "$ROOT/../wasmtime/crates/wasmtime" ]]; then
     cargo build --manifest-path "$ROOT/pulley-precompile/Cargo.toml" --release -q
     "$ROOT/pulley-precompile/target/release/pulley-precompile" "$CM/composed.wasm" "$OUT/monitors.pulley32.cwasm"
   else

@@ -108,6 +108,8 @@ fn native_wasmtime_wasmi_agree() {
     // --- wasmi (core module) ---
     let mut cfg = wasmi::Config::default();
     cfg.wasm_custom_page_sizes(true);
+    // DIFFTEST_FUSED=build/multi/monitors.wasm: one memory per component
+    cfg.wasm_multi_memory(true);
     let wengine = wasmi::Engine::new(&cfg);
     let module = wasmi::Module::new(&wengine, &std::fs::read(&fused).unwrap()).unwrap();
     let mut wstore = wasmi::Store::new(&wengine, ());
