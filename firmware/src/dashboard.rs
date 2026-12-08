@@ -12,7 +12,7 @@ use monitors_core::*;
 
 use crate::display::{Canvas, Pal, W};
 use crate::synth_abi::{AOT_TEXT_BYTES, WASM_BYTES};
-use crate::{AOT, ENGINES, NATIVE, P3, WASMI, WASMTIME};
+use crate::{AOT, ENGINES, NATIVE, P3, WAMR_INTERP, WAMR_RAM, WAMR_XIP, WASMI, WASMTIME};
 
 const HISTORY: usize = 110;
 /// An alert indicator stays lit this long after the alert fired.
@@ -223,8 +223,19 @@ impl Dash {
             }
         }
         text(c, &s, 8, y + 61, &FONT_6X10, Pal::DIM);
+        // WAMR (boot benchmark only, no live bar) takes the place of the code sizes.
         let mut s: String<48> = String::new();
-        let _ = write!(s, "wasm {} B -> Thumb-2 {} B (synth)", WASM_BYTES, AOT_TEXT_BYTES);
+        if [WAMR_XIP, WAMR_RAM, WAMR_INTERP].iter().any(|&e| b[e] != 0) {
+            let _ = s.push_str("WAMR");
+            for (name, e) in [("xip", WAMR_XIP), ("ram", WAMR_RAM), ("interp", WAMR_INTERP)] {
+                if b[e] != 0 {
+                    let x10 = b[e] as u64 * 10 / b[NATIVE].max(1) as u64;
+                    let _ = write!(s, " {} {}.{}", name, x10 / 10, x10 % 10);
+                }
+            }
+        } else {
+            let _ = write!(s, "wasm {} B -> Thumb-2 {} B (synth)", WASM_BYTES, AOT_TEXT_BYTES);
+        }
         text(c, &s, 8, y + 71, &FONT_6X10, Pal::DIM);
         let mut s: String<48> = String::new();
         let _ = write!(s, "diff-check {} calls, {} mismatch", self.calls, self.mismatches);

@@ -9,6 +9,10 @@ SYNTH_VERSION=v0.91.0
 # synth main past v0.91.0: marshals i64 arguments in AAPCS register pairs (synth#1785), which wohl's
 # async glue needs. Built from source until v0.92 is released; set SYNTH_REV= to use the release.
 SYNTH_REV="${SYNTH_REV-c840aef4}"
+# WAMR, for the comparison engines (firmware features wamr-interp, wamr-aot): runtime sources and
+# the matching prebuilt AoT compiler (x86_64 Linux).
+WAMR_VERSION=2.4.6
+WAMRC_SHA256=e80b2bae235264dd6f30c03b36b85d308de0433a3e8b5c6e3b646b337af923ff
 
 mkdir -p "$ROOT/tools/dl" "$ROOT/tools/bin" "$ROOT/third_party"
 specs=("meld:$MELD_VERSION")
@@ -40,6 +44,22 @@ for repo in wohl relay; do
   [[ -d "$EXTSRC/$repo" ]] || git clone https://github.com/pulseengine/$repo "$EXTSRC/$repo"
   ln -sfn "$EXTSRC/$repo" "$ROOT/third_party/$repo"
 done
+
+wamr="$EXTSRC/wasm-micro-runtime"
+[[ -d "$wamr" ]] || git clone --depth 1 --branch "WAMR-$WAMR_VERSION" \
+  https://github.com/bytecodealliance/wasm-micro-runtime "$wamr"
+if [[ "$(git -C "$wamr" describe --tags --exact-match 2>/dev/null)" != "WAMR-$WAMR_VERSION" ]]; then
+  echo "warning: $wamr is not at WAMR-$WAMR_VERSION; the wamr features expect that version" >&2
+fi
+ln -sfn "$wamr" "$ROOT/third_party/wamr"
+if [[ "$("$ROOT/tools/bin/wamrc" --version 2>/dev/null)" != "wamrc $WAMR_VERSION" ]]; then
+  asset="wamrc-$WAMR_VERSION-x86_64-ubuntu-22.04.tar.gz"
+  mkdir -p "$ROOT/tools/dl/wamrc"
+  gh release download "WAMR-$WAMR_VERSION" -R bytecodealliance/wasm-micro-runtime \
+    -D "$ROOT/tools/dl/wamrc" --clobber -p "$asset"
+  echo "$WAMRC_SHA256  $ROOT/tools/dl/wamrc/$asset" | sha256sum -c -
+  tar -xzf "$ROOT/tools/dl/wamrc/$asset" -C "$ROOT/tools/bin" wamrc
+fi
 
 rustup target add wasm32-unknown-unknown wasm32-wasip2 thumbv7em-none-eabihf
 command -v wasm-tools >/dev/null || cargo install wasm-tools --locked

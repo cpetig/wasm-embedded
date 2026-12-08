@@ -46,6 +46,10 @@ p3 = []
 # The same fused module translated to C by wabt's wasm2c and compiled by clang (needs wasm2c,
 # wasm-tools and clang on PATH): the comparison point for synth's AoT output.
 wasm2c = []
+# WAMR (wasm-micro-runtime, needs scripts/setup.sh and clang): the fused module in its interpreter
+# and/or AoT-compiled by wamrc. Their memory, including the linear memories, is in the SRAM heap.
+wamr-interp = []
+wamr-aot = []
 # The four scalar components fused with one memory per component (build/multi,
 # `MODULE=multi scripts/pipeline.sh`): isolation between components, against the shared memory of
 # the default AoT engine. Takes 36 KiB of wasmi's SRAM heap for the memories.

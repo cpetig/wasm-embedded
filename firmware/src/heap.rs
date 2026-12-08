@@ -15,7 +15,15 @@ use core::ptr::addr_of_mut;
 use critical_section::Mutex;
 use embedded_alloc::LlffHeap as Heap;
 
-pub const SRAM_SIZE: usize = if cfg!(feature = "multi") { 100 * 1024 } else { 136 * 1024 };
+pub const SRAM_SIZE: usize = if cfg!(all(feature = "multi", feature = "wamr-aot")) {
+    // WAMR with its AoT code in SRAM needs 98 KiB plus load-time buffers. More would push the
+    // 32 KiB-aligned multi memories past the end of SRAM.
+    108 * 1024
+} else if cfg!(feature = "multi") {
+    100 * 1024
+} else {
+    136 * 1024
+};
 pub const SDRAM_SIZE: usize = 1024 * 1024;
 
 static mut SRAM_MEM: [MaybeUninit<u8>; SRAM_SIZE] = [MaybeUninit::uninit(); SRAM_SIZE];

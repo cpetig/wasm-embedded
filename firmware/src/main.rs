@@ -32,6 +32,8 @@ mod sdram;
 mod synth_abi;
 #[cfg(feature = "wasm2c")]
 mod w2c;
+#[cfg(any(feature = "wamr-interp", feature = "wamr-aot"))]
+mod wamr;
 #[cfg(feature = "multi")]
 #[allow(dead_code)] // generated layout items for tables and built-ins
 mod multi;
@@ -164,6 +166,8 @@ impl Engine for monitors_core::Hub<p3::P3Parts> {
 wasm_engine!(w2c::W2c, |m| m.reset());
 #[cfg(feature = "multi")]
 wasm_engine!(multi::Multi, |m| m.reset());
+#[cfg(any(feature = "wamr-interp", feature = "wamr-aot"))]
+wasm_engine!(wamr::Wamr, |m| m.reset());
 #[cfg(feature = "wasmtime")]
 wasm_engine!(pulley::Pulley, |m| {
     if let Err(e) = m.reset() {
@@ -182,8 +186,14 @@ pub const P3: usize = 4;
 pub const W2C: usize = 5;
 /// The scalar components with one memory each, AoT (feature `multi`).
 pub const MULTI: usize = 6;
-pub const ENGINES: usize = 7;
-pub const ENGINE_NAMES: [&str; ENGINES] = ["native", "AoT", "wasmi", "wasmtime", "p3", "wasm2c", "multi"];
+/// WAMR, interpreting (feature `wamr-interp`) and running wamrc's code (feature `wamr-aot`),
+/// in place from flash (XIP) or copied to SRAM.
+pub const WAMR_INTERP: usize = 7;
+pub const WAMR_XIP: usize = 8;
+pub const WAMR_RAM: usize = 9;
+pub const ENGINES: usize = 10;
+pub const ENGINE_NAMES: [&str; ENGINES] =
+    ["native", "AoT", "wasmi", "wasmtime", "p3", "wasm2c", "multi", "wamr-interp", "wamr-xip", "wamr-ram"];
 
 /// Runs every op on all engines, times each, and checks they agree.
 struct Runners<'a> {
@@ -215,8 +225,8 @@ impl Runners<'_> {
         if !ok {
             self.mismatches += 1;
             error!(
-                "MISMATCH {}: native {=u32:#x} AoT {=u32:#x} wasmi {=u32:#x} wasmtime {=u32:#x} p3 {=u32:#x} wasm2c {=u32:#x} multi {=u32:#x}",
-                op, res[NATIVE], res[AOT], res[WASMI], res[WASMTIME], res[P3], res[W2C], res[MULTI]
+                "MISMATCH {}: native {=u32:#x} AoT {=u32:#x} wasmi {=u32:#x} wasmtime {=u32:#x} p3 {=u32:#x} wasm2c {=u32:#x} multi {=u32:#x} wamr-interp {=u32:#x} wamr-xip {=u32:#x} wamr-ram {=u32:#x}",
+                op, res[NATIVE], res[AOT], res[WASMI], res[WASMTIME], res[P3], res[W2C], res[MULTI], res[WAMR_INTERP], res[WAMR_XIP], res[WAMR_RAM]
             );
         }
         res[AOT]
@@ -256,6 +266,47 @@ fn benchmark(r: &mut Runners<'_>, base_cc: i32) -> [u32; ENGINES] {
         }
     }
     avg
+}
+
+/// Results of engines that are benchmarked on their own (next to the native code and synth's
+/// AoT code, which show how the phase compares with the main benchmark).
+#[derive(Default)]
+struct Alone {
+    cycles: [u32; ENGINES],
+    calls: u32,
+    mismatches: u32,
+}
+
+#[cfg(any(feature = "wamr-interp", feature = "wamr-aot"))]
+impl Alone {
+    fn bench(&mut self, native: &mut Monitors, aot: &mut WasmMonitors, index: usize, settings: &str, new: fn() -> wamr::Wamr, configure: Op, base_cc: i32) {
+        let (heap, t0) = (HEAPS.sram.used(), DWT::cycle_count());
+        let mut engine = new();
+        info!(
+            "{} up ({}): load+instantiate {} cycles, SRAM heap used {} B, linear memory {} B",
+            ENGINE_NAMES[index],
+            settings,
+            DWT::cycle_count().wrapping_sub(t0),
+            HEAPS.sram.used() - heap,
+            engine.memory_bytes()
+        );
+        Engine::reset(native);
+        Engine::reset(aot);
+        let mut engines: [Option<&mut dyn Engine>; ENGINES] = [const { None }; ENGINES];
+        engines[NATIVE] = Some(native);
+        engines[AOT] = Some(aot);
+        engines[index] = Some(&mut engine);
+        let mut r = Runners { engines, cycles: [0; ENGINES], calls: 0, mismatches: 0 };
+        r.run(configure);
+        self.cycles[index] = benchmark(&mut r, base_cc)[index];
+        self.calls += r.calls;
+        self.mismatches += r.mismatches;
+        info!("{}: {} calls, {} mismatches", ENGINE_NAMES[index], r.calls, r.mismatches);
+        drop(engine);
+        if HEAPS.sram.used() != heap {
+            warn!("{}: {} B not freed", ENGINE_NAMES[index], HEAPS.sram.used() - heap);
+        }
+    }
 }
 
 fn clock_config() -> embassy_stm32::Config {
@@ -327,6 +378,23 @@ async fn main(_spawner: Spawner) {
         synth_abi::BULK_MEMORY_OPS,
         synth_abi::AOT_TEXT_BYTES
     );
+    let base_cc = read_cc();
+    info!("internal temperature at boot: {} cC", base_cc);
+    let (freeze, overheat, rate) = (500, base_cc + 300, 150);
+    let configure = Op::Configure { freeze, overheat, rate };
+
+    // WAMR first, one mode at a time on the still empty heap: its instances and wasmi's don't fit
+    // into internal SRAM together. Same inputs and same check against the native code as the
+    // other engines, but boot benchmark only.
+    #[allow(unused_mut)]
+    let mut alone = Alone::default();
+    #[cfg(feature = "wamr-interp")]
+    alone.bench(native, &mut aot, WAMR_INTERP, env!("WAMR_SETTINGS"), wamr::Wamr::interp, configure, base_cc);
+    #[cfg(feature = "wamr-aot")]
+    alone.bench(native, &mut aot, WAMR_XIP, env!("WAMRC_SETTINGS"), wamr::Wamr::aot_xip, configure, base_cc);
+    #[cfg(feature = "wamr-aot")]
+    alone.bench(native, &mut aot, WAMR_RAM, env!("WAMRC_SETTINGS"), wamr::Wamr::aot_ram, configure, base_cc);
+
     #[cfg(feature = "wasmi")]
     let mut interp = {
         let t0 = DWT::cycle_count();
@@ -390,11 +458,6 @@ async fn main(_spawner: Spawner) {
         m
     };
 
-    let base_cc = read_cc();
-    info!("internal temperature at boot: {} cC", base_cc);
-    let (freeze, overheat, rate) = (500, base_cc + 300, 150);
-    let configure = Op::Configure { freeze, overheat, rate };
-
     let mut dash = Dash::new(overheat, rate);
     let mut r = Runners {
         engines: [
@@ -420,13 +483,21 @@ async fn main(_spawner: Spawner) {
             Some(&mut multi),
             #[cfg(not(feature = "multi"))]
             None,
+            // WAMR ran on its own in the boot benchmark above (see `Alone`).
+            None,
+            None,
+            None,
         ],
         cycles: [0; ENGINES],
-        calls: 0,
-        mismatches: 0,
+        calls: alone.calls,
+        mismatches: alone.mismatches,
     };
+    r.reset(); // the WAMR phases leave state behind in the native and AoT instances
     r.run(configure);
     dash.bench_cycles = benchmark(&mut r, base_cc);
+    for e in [WAMR_INTERP, WAMR_XIP, WAMR_RAM] {
+        dash.bench_cycles[e] = alone.cycles[e];
+    }
 
     #[cfg(feature = "p3")]
     if !p3::P3Parts::tables_intact() {

@@ -48,11 +48,11 @@ flowchart LR
 | `p3/` | wohl's own async (P3) components: their glue `wasm_component.rs` included unchanged, WIT copies with `async func` (`p3/wit`), and `p3/rt` standing in for `std` (no WASI imports). Built by `MODULE=p3 scripts/pipeline.sh`, run on the board with the firmware feature `p3` ([docs/p3-gaps.md](docs/p3-gaps.md)). |
 | `crates/monitors-wasm` | The same code as one plain core module (`MODULE=single`), for comparison. |
 | `crates/difftest` | Host tests: `diff.rs` compares native code, the composed component (Wasmtime) and the fused module (wasmi); `p3.rs` compares wohl's async components in Wasmtime with their fused module in wasmi, the async built-ins provided by the test. |
-| `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. `src/interp.rs` runs the same module in wasmi (feature `wasmi`). `src/pulley.rs` runs the composed component in Wasmtime's Pulley interpreter (feature `wasmtime`, configuration in `src/pulley_config.rs`). `src/p3.rs` (feature `p3`) runs wohl's own async components, with `build_p3.rs` generating the built-in providers, the funcref tables and the memory layout. `src/heap.rs` provides an SRAM heap for wasmi and an SDRAM heap for Wasmtime. `src/display.rs` drives the LCD (ILI9341 + LTDC, double-buffered 8-bit palette, framebuffers in SDRAM via `src/sdram.rs`); `src/dashboard.rs` draws it. |
+| `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. `src/interp.rs` runs the same module in wasmi (feature `wasmi`). `src/wamr.rs` runs it in WAMR (features `wamr-interp`, `wamr-aot`; `build_wamr.rs` compiles the runtime, `wamr/` is its platform layer). `src/pulley.rs` runs the composed component in Wasmtime's Pulley interpreter (feature `wasmtime`, configuration in `src/pulley_config.rs`). `src/p3.rs` (feature `p3`) runs wohl's own async components, with `build_p3.rs` generating the built-in providers, the funcref tables and the memory layout. `src/heap.rs` provides an SRAM heap for wasmi and an SDRAM heap for Wasmtime. `src/display.rs` drives the LCD (ILI9341 + LTDC, double-buffered 8-bit palette, framebuffers in SDRAM via `src/sdram.rs`); `src/dashboard.rs` draws it. |
 | `pulley-precompile/` | Host tool (own workspace): compiles `build/cm/composed.wasm` to `build/monitors.pulley32.cwasm` with the firmware's Wasmtime configuration. |
-| `scripts/setup.sh` | Pinned meld binary (SHA-256 verified), synth built from a pinned `main` commit, Rust targets, probe-rs, `third_party/` links. |
+| `scripts/setup.sh` | Pinned meld binary (SHA-256 verified), synth built from a pinned `main` commit, WAMR sources and `wamrc` (SHA-256 verified), Rust targets, probe-rs, `third_party/` links. |
 | `scripts/pipeline.sh` | Builds the components, composes them (wac), fuses them (meld) and compiles the result to a Thumb-2 object (synth). `MODULE=single` builds the single core module instead, `SAFETY=` selects synth's bounds checking, `BULK_MEMORY=1` the module variant (see below). |
-| `third_party/{wohl,relay}` | Symlinks to the checkouts in `~/extsrc` (wohl uses `../relay` path dependencies). |
+| `third_party/{wohl,relay,wamr}` | Symlinks to the checkouts in `~/extsrc` (wohl uses `../relay` path dependencies). |
 
 ## Quick start
 
@@ -97,24 +97,56 @@ Average cycles per temperature reading over the 1000-input boot benchmark, at 16
 | wasmi 2.0.5 | meld's fused module, heap in internal SRAM | 181 771 | 13.2 |
 | Wasmtime 53-dev, Pulley | the composed component (four memories), heap in SDRAM | 632 436 | 45.8 |
 
-**All seven engines in one build** (`--features p3,wasm2c,multi`, after the pipeline for each
-`MODULE`), 0 mismatches:
+**All ten engines in one build** (`--features p3,wasm2c,multi,wamr-interp,wamr-aot`, after the
+pipeline for each `MODULE`), 0 mismatches:
 
 | engine | what runs | cycles | x native |
 |---|---|---|---|
-| native Rust | `monitors-core` | 14 787 | 1 |
-| wasm2c + clang `-Os` (feature `wasm2c`) | the fused module, translated to C; explicit bounds checks | 31 501 | 2.1 |
-| synth AoT, one shared memory | the fused module (default pipeline) | 51 341 | 3.5 |
-| synth AoT, one memory per component (feature `multi`) | `MODULE=multi`: same components, isolated | 58 338 | 3.9 |
-| synth AoT, wohl's own async components (feature `p3`) | `MODULE=p3`, memories in SDRAM | 98 741 | 6.7 |
-| wasmi 2.0.5 | the fused module | 169 476 | 11.5 |
-| Wasmtime 53-dev, Pulley | the composed component | 677 663 | 45.8 |
+| native Rust | `monitors-core` | 13 948 | 1 |
+| WAMR 2.4.6 AoT, code in SRAM (feature `wamr-aot`) | the fused module, compiled by wamrc | 18 992 | 1.4 |
+| WAMR 2.4.6 AoT, XIP from flash (feature `wamr-aot`) | the same, `wamrc --xip` | 27 728 | 2.0 |
+| wasm2c + clang `-Os` (feature `wasm2c`) | the fused module, translated to C | 30 846 | 2.2 |
+| synth AoT, one shared memory | the fused module (default pipeline) | 43 978 | 3.2 |
+| synth AoT, one memory per component (feature `multi`) | `MODULE=multi`: same components, isolated | 56 984 | 4.1 |
+| synth AoT, wohl's own async components (feature `p3`) | `MODULE=p3`, memories in SDRAM | 105 645 | 7.6 |
+| wasmi 2.0.5 | the fused module | 181 552 | 13.0 |
+| WAMR 2.4.6 fast interpreter (feature `wamr-interp`) | the fused module | 226 093 | 16.2 |
+| Wasmtime 53-dev, Pulley | the composed component, heap in SDRAM | 631 968 | 45.3 |
 
-- **wasm2c + clang is about 1.6x faster than synth** on the same module, with bounds checks and
+The WAMR rows are measured in their own boot-benchmark phases of the same image, next to the native
+code and synth's (which time exactly as in the main phase), because WAMR's instances and wasmi's do
+not fit into internal SRAM together. They run the same inputs against the same native reference, but
+are not part of the live loop.
+
+- **WAMR's AoT code is the fastest wasm here**, with software bounds checks on. From flash (XIP) it
+  is close to wasm2c; copied to SRAM it is about 1.5x faster still. Part of that is XIP code
+  generation (calls go through a table, some intrinsics through the runtime), part is the memory:
+  the XIP code run from SRAM took 23 300 cycles (separate build, 1.5x native).
+- **wasm2c + clang is 1.4–1.7x faster than synth** on the same module, with bounds checks and
   wasm2c's call-depth check on, but its code is larger (27.8 KB at `-Os` vs 19.4 KB).
-- **Isolation costs about 14%** (multi vs shared memory) and 3 KB more RAM, because every component
-  keeps its own stack. synth addresses memories other than memory 0 through link-time constants
-  loaded from a literal pool.
+- **Isolation costs 14–30%** (multi vs shared memory, two builds) and 3 KB more RAM, because every
+  component keeps its own stack. synth addresses memories other than memory 0 through link-time
+  constants loaded from a literal pool.
+
+**WAMR settings and caveats:**
+
+- Sources and `wamrc` 2.4.6 are pinned by `scripts/setup.sh`. The runtime is built by clang at `-Os`
+  with a minimal configuration (`firmware/build_wamr.rs`): reference types on (the module has four
+  tables), no libc/WASI, bulk memory, SIMD or threads, no hardware bounds checks. The platform layer
+  is `firmware/wamr/platform.c`.
+- `wamrc --target=thumbv7em --target-abi=eabihf --cpu=cortex-m4 --opt-level=3 --size-level=3
+  --bounds-checks=1 --stack-bounds-checks=1 --disable-simd`. XIP adds `--xip
+  --enable-builtin-intrinsics=i32.const,i32.common,f64.common,i64.common`; without `i64.common` the
+  code keeps two calls to `__aeabi_uldivmod` that would have to be patched in flash.
+- **Memory size:** WAMR has no custom page sizes, but shrinks a one-page memory that never grows
+  to `__heap_base` itself. The build declares `(memory 1 1)` and re-exports `__heap_base` (meld
+  drops it), so WAMR allocates and checks exactly 27 232 bytes, like the other engines.
+- **Interpreter variants** (separate builds): with the runtime at `-O3` the fast interpreter took
+  195 400 cycles (`WAMR_OPT=-O3`); the classic interpreter took 544 800 (`WAMR_INTERP=classic`).
+  The default configuration for Thumb does not assume unaligned access.
+- All calls go through the generic `wasm_runtime_call_wasm`.
+- **Build-to-build:** XIP took 27 700–31 900 cycles, SRAM 18 600–19 000, the fast interpreter
+  220 000–226 000.
 
 **wohl's own async components** (firmware feature `p3`, after `MODULE=p3 scripts/pipeline.sh`):
 wohl's temp, door and alert components with their glue unchanged, fused by meld with one memory
@@ -171,9 +203,16 @@ engine alone):
 | wasmi 2.0.5 (`stable`, `validate`, `auto-dispatch`) | +600 KB | 95 KB heap |
 | Wasmtime 53-dev (`runtime`, `component-model`, `pulley`, Pulley without SIMD) | +418 KB runtime, +48.6 KB precompiled component | 325 KB heap |
 | the same Wasmtime at opt-level "z" | +359 KB runtime | |
+| wasm2c + clang `-Os` | +27 KB code | 27.2 KB linear memory in CCM |
+| WAMR fast interpreter (`-Os`) | +92 KB runtime, +25.5 KB wasm | 75 KB heap |
+| WAMR AoT runtime (`-Os`, loader with relocations) | +74 KB runtime | |
+| of which XIP: 16.8 KB code in a 33.8 KB `.aot` file | +33.8 KB | 41 KB heap |
+| of which code in SRAM: 15.2 KB code in a 35.1 KB `.aot` file | +35.1 KB | 94 KB heap (includes a copy of the file) |
 
 Start-up: wasmi compiles the module at boot (about 9.4 M cycles); Wasmtime only deserialises the
-precompiled component, in place from flash, and instantiates it (about 1.9 M cycles).
+precompiled component, in place from flash, and instantiates it (about 1.9 M cycles). WAMR needs
+about 10.6 M cycles to load and instantiate for the fast interpreter, 0.6 M for XIP and 1.4 M for
+AoT code in SRAM. The RAM figures for WAMR include the 27 KB linear memory and 8 KB of wasm stack.
 
 ### Host differential test
 
