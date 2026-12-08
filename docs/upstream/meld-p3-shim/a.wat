@@ -1,0 +1,12 @@
+(module
+  (import "[export]test:x/api" "[task-return]a" (func $ret-a (param i32)))
+  (import "[export]test:x/api" "[task-return]b" (func $ret-b (param i32 i32)))
+  (memory (export "memory") 1)
+  (func (export "[async-lift]test:x/api#a") (result i32)
+    (call $ret-a (i32.const 42)) (i32.const 0))
+  (func (export "[async-lift]test:x/api#b") (result i32)
+    (call $ret-b (i32.const 16) (i32.const 3)) (i32.const 0))
+  (func (export "[callback][async-lift]test:x/api#a") (param i32 i32 i32) (result i32) (i32.const 0))
+  (func (export "[callback][async-lift]test:x/api#b") (param i32 i32 i32) (result i32) (i32.const 0))
+  (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32) (i32.const 1024))
+  (data (i32.const 16) "abc"))

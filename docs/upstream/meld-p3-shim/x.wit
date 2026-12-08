@@ -1,0 +1,6 @@
+package test:x;
+interface api {
+  a: async func() -> u32;
+  b: async func() -> list<u8>;
+}
+world w { export api; }
