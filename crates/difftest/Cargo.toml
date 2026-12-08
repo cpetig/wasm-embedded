@@ -7,5 +7,7 @@ publish = false
 
 [dev-dependencies]
 monitors-core = { path = "../monitors-core" }
-wasmtime = "51"
+wasmtime = { version = "51", features = ["component-model-async"] }
+pollster = "0.4"
+serde_json = "1"
 wasmi = "2.0.5"

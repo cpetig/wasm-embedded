@@ -1,0 +1,14 @@
+[package]
+name = "p3-temp"
+description = "wohl's temp component, unmodified glue, built no_std"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wohl-temp = { path = "../../third_party/wohl/crates/wohl-temp" }
+p3-rt = { path = "../rt" }
+wit-bindgen = { version = "0.63", default-features = false, features = ["macros", "realloc", "async", "bitflags"] }

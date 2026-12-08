@@ -62,6 +62,10 @@ or Gale's executor.
 
 ### Co-development steps
 
+Status: steps 1–3 are done, and so is the host half of step 5 (`crates/difftest/tests/p3.rs`).
+Issues filed: meld#756 (task-return names), meld#757 (resolve the fixup table), wohl#140 (WIT and
+std glue).
+
 1. Switch `tools/bin/synth` to `main` (or v0.92 when released) and drop `-inline-threshold=5000`.
 2. Vendor a `no_std` copy of wohl's glue with `async func` WIT under `components/p3-*`, and report the
    WIT/std findings to wohl.

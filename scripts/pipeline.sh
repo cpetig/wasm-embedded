@@ -5,6 +5,9 @@
 #   MODULE=components|single    components (default): four components (temp, door, alert, hub),
 #                               composed by wac and fused by meld into build/monitors.wasm.
 #                               single: monitors-wasm, all engines in one core module, no meld.
+#                               p3: wohl's own async components (p3/), unmodified glue, fused by
+#                               meld side by side, one memory each (docs/p3-gaps.md). The firmware
+#                               can't run this one yet.
 #   SAFETY=software|mask|none   synth --safety-bounds (default: software = inline bounds checks)
 #   BULK_MEMORY=0|1             0 (default): build an MVP wasm module (no bulk-memory), with core
 #                               rebuilt for it, so struct copies are word-wise memcpy calls inside
@@ -17,6 +20,8 @@ OUT="$ROOT/build"
 SAFETY="${SAFETY:-software}"
 BULK_MEMORY="${BULK_MEMORY:-0}"
 MODULE="${MODULE:-components}"
+# p3 doesn't replace the module the firmware links.
+[[ "$MODULE" == p3 ]] && OUT="$ROOT/build/p3"
 MELD="$ROOT/tools/bin/meld"
 TARGET_DIR="$ROOT/target"
 # Sets WASM_ARGS: extra cargo arguments for the wasm target $1.
@@ -36,6 +41,21 @@ if [[ "$MODULE" == single ]]; then
   wasm_args wasm32-unknown-unknown
   cargo build --manifest-path "$ROOT/Cargo.toml" --release -p monitors-wasm --target wasm32-unknown-unknown "${WASM_ARGS[@]}"
   cp "$TARGET_DIR/wasm32-unknown-unknown/release/monitors_wasm.wasm" "$OUT/monitors.wasm"
+elif [[ "$MODULE" == p3 ]]; then
+  P3="$OUT/cm"
+  mkdir -p "$P3"
+  echo "== 1/3 cargo + meld: wohl's three async components -> one core module, three memories (bulk-memory=$BULK_MEMORY)"
+  wasm_args wasm32-wasip2
+  cargo build --manifest-path "$ROOT/Cargo.toml" --release --target wasm32-wasip2 "${WASM_ARGS[@]}" \
+    -p p3-temp -p p3-door -p p3-alert
+  for c in temp door alert; do
+    cp "$TARGET_DIR/wasm32-wasip2/release/p3_${c}.wasm" "$P3/$c.wasm"
+  done
+  # The components don't import each other, so there is nothing to compose. --memory shared is
+  # refused for more than one component with async built-ins (meld#665): they are per instance.
+  "$MELD" fuse --memory multi --exports world --reproducible \
+    --emit-import-map "$P3/imports.json" -o "$OUT/monitors.wasm" "$P3/temp.wasm" "$P3/door.wasm" "$P3/alert.wasm" \
+    2>&1 | grep -v -e '^ *Time:' -e '^$'
 else
   CM="$OUT/cm"
   mkdir -p "$CM"

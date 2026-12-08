@@ -326,6 +326,8 @@ name = "difftest"
 version = "0.1.0"
 dependencies = [
  "monitors-core",
+ "pollster",
+ "serde_json",
  "wasmi",
  "wasmtime",
 ]
@@ -684,6 +686,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "linked_list_allocator"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b23ac50abb8261cb38c6e2a7192d3302e0836dac1628f6a93b82b4fad185897"
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -803,6 +811,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
+name = "p3-alert"
+version = "0.1.0"
+dependencies = [
+ "p3-rt",
+ "wit-bindgen",
+ "wohl-alert",
+]
+
+[[package]]
+name = "p3-door"
+version = "0.1.0"
+dependencies = [
+ "p3-rt",
+ "wit-bindgen",
+ "wohl-door",
+]
+
+[[package]]
+name = "p3-rt"
+version = "0.1.0"
+dependencies = [
+ "linked_list_allocator",
+]
+
+[[package]]
+name = "p3-temp"
+version = "0.1.0"
+dependencies = [
+ "p3-rt",
+ "wit-bindgen",
+ "wohl-temp",
+]
+
+[[package]]
 name = "petgraph"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -823,6 +865,12 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
+name = "pollster"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
 
 [[package]]
 name = "postcard"
@@ -1755,6 +1803,7 @@ version = "0.63.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b85a987ab61d365382d25c7d47e26edd48941b3bf6e3fbf76eff918bc71dab06"
 dependencies = [
+ "bitflags",
  "wit-bindgen-rust-macro",
 ]
 

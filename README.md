@@ -45,10 +45,12 @@ flowchart LR
 | `crates/monitors-core` | `no_std` facade over wohl's verified engines: one part per engine, plus the stateless `Hub` that wires them. `Hub` is generic over the parts, so the native reference and the hub component share its code. |
 | `wit/monitors.wit` | The four scalar interfaces (`temp`, `door`, `alert`, `monitors`) and the component worlds. |
 | `components/{temp,door,alert,hub}` | The components (wit-bindgen, `no_std`), built for `wasm32-wasip2`, so rustc emits components directly; they import nothing from WASI. Each `build.rs` sets the shadow-stack size and keeps relocations for meld. `components/rt` holds the shared panic handler and a refusing allocator. |
+| `p3/` | wohl's own async (P3) components: their glue `wasm_component.rs` included unchanged, WIT copies with `async func` (`p3/wit`), and `p3/rt` standing in for `std` (no WASI imports). Built by `MODULE=p3 scripts/pipeline.sh`; not on the board yet ([docs/p3-gaps.md](docs/p3-gaps.md)). |
 | `crates/monitors-wasm` | The same code as one plain core module (`MODULE=single`), for comparison. |
+| `crates/difftest` | Host tests: `diff.rs` compares native code, the composed component (Wasmtime) and the fused module (wasmi); `p3.rs` compares wohl's async components in Wasmtime with their fused module in wasmi, the async built-ins provided by the test. |
 | `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. `src/interp.rs` runs the same module in wasmi (feature `wasmi`). `src/pulley.rs` runs the composed component in Wasmtime's Pulley interpreter (feature `wasmtime`, configuration in `src/pulley_config.rs`). `src/heap.rs` provides an SRAM heap for wasmi and an SDRAM heap for Wasmtime. `src/display.rs` drives the LCD (ILI9341 + LTDC, double-buffered 8-bit palette, framebuffers in SDRAM via `src/sdram.rs`); `src/dashboard.rs` draws it. |
 | `pulley-precompile/` | Host tool (own workspace): compiles `build/cm/composed.wasm` to `build/monitors.pulley32.cwasm` with the firmware's Wasmtime configuration. |
-| `scripts/setup.sh` | Pinned meld/synth binaries (SHA-256 verified), Rust targets, probe-rs, `third_party/` links. |
+| `scripts/setup.sh` | Pinned meld binary (SHA-256 verified), synth built from a pinned `main` commit, Rust targets, probe-rs, `third_party/` links. |
 | `scripts/pipeline.sh` | Builds the components, composes them (wac), fuses them (meld) and compiles the result to a Thumb-2 object (synth). `MODULE=single` builds the single core module instead, `SAFETY=` selects synth's bounds checking, `BULK_MEMORY=1` the module variant (see below). |
 | `third_party/{wohl,relay}` | Symlinks to the checkouts in `~/extsrc` (wohl uses `../relay` path dependencies). |
 
@@ -61,6 +63,7 @@ same Wasmtime source. Without it, build the firmware with `--no-default-features
 ```sh
 scripts/setup.sh                 # once
 scripts/pipeline.sh              # components -> wac -> meld -> synth -> build/monitors.o
+MODULE=p3 scripts/pipeline.sh    # optional: wohl's own async components -> build/p3/ (host only)
 cd firmware && cargo run --release   # flash + defmt log via the on-board ST-LINK
 ```
 
@@ -89,10 +92,14 @@ Average cycles per temperature reading over the 1000-input boot benchmark, at 16
 | engine | what runs | cycles | x native |
 |---|---|---|---|
 | native Rust | `monitors-core`, compiled for the firmware | 13 796 | 1 |
-| synth AoT | meld's fused module, as Thumb-2 | 49 507 | 3.6 |
-| wasmi 2.0.5 | meld's fused module, heap in internal SRAM | 178 165 | 12.9 |
-| Wasmtime 53-dev, Pulley | the composed component (four memories), heap in SDRAM | 615 212 | 44.6 |
-| wasmi, heap in SDRAM (feature `wasmi-in-sdram`, measurement only) | meld's fused module | 262 764 | 19.1 |
+| synth AoT (`main` at `c840aef4`) | meld's fused module, as Thumb-2 | 43 977 | 3.2 |
+| wasmi 2.0.5 | meld's fused module, heap in internal SRAM | 181 771 | 13.2 |
+| Wasmtime 53-dev, Pulley | the composed component (four memories), heap in SDRAM | 632 436 | 45.8 |
+
+With synth 0.91.0, which needed the components built with `-inline-threshold=5000` (synth#929),
+AoT took 49 507 cycles (3.6x) in an otherwise identical build. With wasmi's heap in SDRAM
+(feature `wasmi-in-sdram`, measurement only) wasmi took 262 764 cycles (19.1x), about 2.3 times
+faster than Pulley.
 
 **The numbers move by up to about 10% between builds** (native 13.8–14.8 k, AoT 42–50 k), even
 for the same wasm: code placement in flash interacts with the F4's flash accelerator. Compare
@@ -132,7 +139,7 @@ engine alone):
 | | flash | RAM |
 |---|---|---|
 | firmware without interpreters (Embassy, LCD, defmt, native reference, AoT components) | 84.8 KB | |
-| of which synth's code for the fused components | 19.9 KB, plus 13 KB data segments | 27.2 KB linear memory in CCM |
+| of which synth's code for the fused components | 19.4 KB, plus 13 KB data segments | 27.2 KB linear memory in CCM |
 | wasmi 2.0.5 (`stable`, `validate`, `auto-dispatch`) | +600 KB | 95 KB heap |
 | Wasmtime 53-dev (`runtime`, `component-model`, `pulley`, Pulley without SIMD) | +418 KB runtime, +48.6 KB precompiled component | 325 KB heap |
 | the same Wasmtime at opt-level "z" | +359 KB runtime | |
@@ -187,7 +194,7 @@ three; see `docs/embedder-abi-relocatable-arm.md` in synth.
 
 | Issue | Effect | Workaround |
 |---|---|---|
-| synth 0.91 declines internal calls passing an `i64` in an AAPCS register pair (synth #929). wohl/relay pass `u64` timestamps that way (`WatchpointTable::evaluate`, `AlertDispatcher::process_alert`). | `mon_temp` was skipped. | `-C llvm-args=-inline-threshold=5000` in `.cargo/config.toml` inlines those helpers, so the remaining calls are i32-only. |
+| synth 0.91.0 declines internal calls passing an `i64` in an AAPCS register pair (synth #929, fixed on `main` for v0.92: synth#1785). wohl/relay pass `u64` timestamps that way. | With 0.91.0, `mon_temp` was skipped. | `scripts/setup.sh` builds synth `main` at a pinned commit (`SYNTH_REV`). The earlier workaround, `-inline-threshold=5000`, is gone. |
 | `synth verify-embedder` refuses any code that writes R9–R11. That check is stricter than the runtime contract, and ordinary Rust code saves and restores those registers. | Cannot be used on this firmware. | The soundness argument above. A real fix would need an LLVM `reserve-r10/r11` or a C-only embedder. |
 | synth 0.91 lowers `memory.copy`/`memory.fill` to byte loops. | Slow bulk copies; with them, wasmi keeps up with AoT. | Default MVP build (`target-cpu=mvp`, `core` rebuilt with `-Zbuild-std`): copies become word-wise `memcpy` calls inside the module. Worth an upstream issue: lower to word copies or call a native `memmove`. |
 | `--emit-stack-depth` declines for `mon_configure` and `mon_temp` (`unknown-sp-move`). | No proven stack bound for those two exports. | They run on the main stack, which has ample headroom. |

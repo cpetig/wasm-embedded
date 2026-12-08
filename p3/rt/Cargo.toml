@@ -1,0 +1,9 @@
+[package]
+name = "p3-rt"
+description = "no_std stand-ins that let wohl's unmodified component glue build without WASI"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+linked_list_allocator = { version = "0.10", default-features = false }

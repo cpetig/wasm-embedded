@@ -8,10 +8,6 @@ rustflags = [
   "-C", "link-arg=--stack-first",
   # meld --pack-rebase/--share-stack size each component by its __heap_base.
   "-C", "link-arg=--export=__heap_base",
-  # synth 0.91 declines internal calls that pass an i64 in a register pair (synth #929).
-  # wohl/relay pass u64 timestamps that way, so inline aggressively: the only remaining
-  # calls are then i32-only. Remove once synth marshals AAPCS register pairs.
-  "-C", "llvm-args=-inline-threshold=5000",
 ]
 
 # The components are built for wasm32-wasip2, where rustc links through wasm-component-ld and
