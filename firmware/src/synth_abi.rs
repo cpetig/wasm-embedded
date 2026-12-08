@@ -67,6 +67,7 @@ synth_call:
 pub type Export = unsafe extern "C" fn();
 
 /// R11/R10/R9 for one synth module, for [`synth_call_ctx`]. Field order is fixed by the assembly.
+#[cfg_attr(not(any(feature = "p3", feature = "multi")), allow(dead_code))]
 #[repr(C)]
 pub struct Ctx {
     pub r11: u32,
@@ -105,6 +106,7 @@ synth_call_ctx:
 "#
 );
 
+#[cfg_attr(not(any(feature = "p3", feature = "multi")), allow(dead_code))]
 unsafe extern "C" {
     pub fn synth_call_ctx(ctx: *const Ctx, args: *const [u32; 5], f: Export) -> u32;
 }
