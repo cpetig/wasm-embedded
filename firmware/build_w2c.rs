@@ -59,7 +59,7 @@ pub fn generate(manifest: &Path, out: &Path, wasm_path: &Path, linmem_bytes: usi
     };
 
     // -Os: measured slightly faster than -O2 on this module (29989 vs 30541 cycles/call) and 10% smaller.
-    let opt = env::var("W2C_OPT").unwrap_or_else(|_| "-O2".into());
+    let opt = env::var("W2C_OPT").unwrap_or_else(|_| "-Os".into());
     let obj = out.join("w2c_mon.o");
     run(Command::new("clang")
         .args(["--target=thumbv7em-none-eabihf", "-mcpu=cortex-m4", "-mfpu=fpv4-sp-d16", "-mfloat-abi=hard"])
