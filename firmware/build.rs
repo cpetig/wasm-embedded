@@ -36,7 +36,10 @@ fn main() {
     println!("cargo:rustc-link-arg-bins={}", obj_path.canonicalize().unwrap().display());
 
     if env::var_os("CARGO_FEATURE_P3").is_some() {
-        build_p3::generate(&manifest, &out);
+        build_p3::generate(&manifest, &out, "p3", ".sdram.");
+    }
+    if env::var_os("CARGO_FEATURE_MULTI").is_some() {
+        build_p3::generate(&manifest, &out, "multi", ".multi_mem.");
     }
     println!("cargo:rerun-if-changed=build_p3.rs");
 

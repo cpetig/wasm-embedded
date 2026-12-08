@@ -15,7 +15,7 @@ use core::ptr::addr_of_mut;
 use critical_section::Mutex;
 use embedded_alloc::LlffHeap as Heap;
 
-pub const SRAM_SIZE: usize = 136 * 1024;
+pub const SRAM_SIZE: usize = if cfg!(feature = "multi") { 100 * 1024 } else { 136 * 1024 };
 pub const SDRAM_SIZE: usize = 1024 * 1024;
 
 static mut SRAM_MEM: [MaybeUninit<u8>; SRAM_SIZE] = [MaybeUninit::uninit(); SRAM_SIZE];

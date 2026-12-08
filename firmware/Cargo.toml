@@ -46,6 +46,10 @@ p3 = []
 # The same fused module translated to C by wabt's wasm2c and compiled by clang (needs wasm2c,
 # wasm-tools and clang on PATH): the comparison point for synth's AoT output.
 wasm2c = []
+# The four scalar components fused with one memory per component (build/multi,
+# `MODULE=multi scripts/pipeline.sh`): isolation between components, against the shared memory of
+# the default AoT engine. Takes 36 KiB of wasmi's SRAM heap for the memories.
+multi = []
 # Measurement only: give wasmi the SDRAM heap Wasmtime has to use, to separate the cost of the
 # slower external memory from the cost of the engine.
 wasmi-in-sdram = ["wasmi"]

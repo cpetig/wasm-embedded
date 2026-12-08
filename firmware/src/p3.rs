@@ -137,49 +137,9 @@ static mut MEM0: MaybeUninit<Mem0> = MaybeUninit::uninit();
 
 static mut GLOBALS: [u32; P3_GLOBALS_INIT.len()] = [0; P3_GLOBALS_INIT.len()];
 
-#[repr(C)]
-struct Ctx {
-    r11: u32,
-    r10: u32,
-    r9: u32,
-}
-
 static mut CTX: Ctx = Ctx { r11: 0, r10: 0, r9: 0 };
 
-type Export = unsafe extern "C" fn();
-
-// p3_call(ctx, args, f): R11/R10/R9 from ctx, AAPCS arguments from args[0..5] (r0-r3, then one
-// stack word), call f, result in r0. 6 registers + 8 bytes of stack arguments keep SP 8-aligned.
-core::arch::global_asm!(
-    r#"
-    .section .text.p3_call,"ax",%progbits
-    .global p3_call
-    .type p3_call,%function
-    .thumb_func
-p3_call:
-    push {{r4, r5, r9, r10, r11, lr}}
-    mov r4, r2
-    mov r5, r1
-    ldr r11, [r0, #0]
-    ldr r10, [r0, #4]
-    ldr r9, [r0, #8]
-    sub sp, #8
-    ldr r0, [r5, #16]
-    str r0, [sp]
-    ldr r0, [r5]
-    ldr r1, [r5, #4]
-    ldr r2, [r5, #8]
-    ldr r3, [r5, #12]
-    blx r4
-    add sp, #8
-    pop {{r4, r5, r9, r10, r11, pc}}
-    .size p3_call, . - p3_call
-"#
-);
-
-unsafe extern "C" {
-    fn p3_call(ctx: *const Ctx, args: *const [u32; 5], f: Export) -> u32;
-}
+use crate::synth_abi::{Ctx, Export, synth_call_ctx as p3_call};
 
 /// The functions of the three components, through their async lifts.
 pub struct P3Parts(());
@@ -212,6 +172,7 @@ impl P3Parts {
                 core::ptr::copy_nonoverlapping(bytes.as_ptr(), base.add(off), bytes.len());
             }
             let words = mem0.cast::<u32>();
+            const { assert!(P3_CALLS_INDIRECT) };
             for (i, w) in table_image().into_iter().enumerate() {
                 words.add(i).write(w);
             }

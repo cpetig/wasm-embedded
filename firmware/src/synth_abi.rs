@@ -64,7 +64,50 @@ synth_call:
     ctx = sym SYNTH_CTX,
 );
 
-type Export = unsafe extern "C" fn();
+pub type Export = unsafe extern "C" fn();
+
+/// R11/R10/R9 for one synth module, for [`synth_call_ctx`]. Field order is fixed by the assembly.
+#[repr(C)]
+pub struct Ctx {
+    pub r11: u32,
+    pub r10: u32,
+    pub r9: u32,
+}
+
+// synth_call_ctx(ctx, args, f): R11/R10/R9 from ctx, AAPCS arguments from args[0..5] (r0-r3, then
+// one stack word; an i64 is a register pair, low word first), call f, result in r0. 6 registers +
+// 8 bytes of stack arguments keep SP 8-aligned. Used by the multi-memory engines, which can have
+// i64 arguments and more than one synth module.
+core::arch::global_asm!(
+    r#"
+    .section .text.synth_call_ctx,"ax",%progbits
+    .global synth_call_ctx
+    .type synth_call_ctx,%function
+    .thumb_func
+synth_call_ctx:
+    push {{r4, r5, r9, r10, r11, lr}}
+    mov r4, r2
+    mov r5, r1
+    ldr r11, [r0, #0]
+    ldr r10, [r0, #4]
+    ldr r9, [r0, #8]
+    sub sp, #8
+    ldr r0, [r5, #16]
+    str r0, [sp]
+    ldr r0, [r5]
+    ldr r1, [r5, #4]
+    ldr r2, [r5, #8]
+    ldr r3, [r5, #12]
+    blx r4
+    add sp, #8
+    pop {{r4, r5, r9, r10, r11, pc}}
+    .size synth_call_ctx, . - synth_call_ctx
+"#
+);
+
+unsafe extern "C" {
+    pub fn synth_call_ctx(ctx: *const Ctx, args: *const [u32; 5], f: Export) -> u32;
+}
 
 unsafe extern "C" {
     fn synth_call(a0: u32, a1: u32, a2: u32, f: Export) -> u32;

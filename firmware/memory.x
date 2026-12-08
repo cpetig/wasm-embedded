@@ -27,6 +27,13 @@ SECTIONS
     KEEP(*(.w2c_linmem .w2c_linmem.*));
   } > CCMRAM
 
+  /* Memories 1..n of the multi-memory module (feature `multi`) in internal SRAM, largest
+     alignment (= MPU region size) first to keep the padding small. */
+  .multi_linmem (NOLOAD) : ALIGN(8)
+  {
+    KEEP(*(SORT_BY_ALIGNMENT(.multi_mem .multi_mem.*)));
+  } > RAM
+
   /* LCD framebuffers. Never touched before the FMC is initialised, hence NOLOAD (no zeroing). */
   .sdram (NOLOAD) : ALIGN(64)
   {

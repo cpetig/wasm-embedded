@@ -23,23 +23,31 @@ use std::{env, fs};
 
 use wasmparser::{DataKind, ElementItems, ElementKind, Operator, Parser, Payload, TypeRef, ValType};
 
-pub fn generate(manifest: &Path, out: &Path) {
-    let dir = manifest.join("../build/p3");
+/// `name` is the build directory (`build/<name>`), the prefix of the generated files, constants
+/// (`P3_*`, `MULTI_*`) and renamed symbols; `mem_section` the output section prefix for memories
+/// 1..n (`memory.x`).
+pub fn generate(manifest: &Path, out: &Path, name: &str, mem_section: &str) {
+    let n_ = name.to_uppercase();
+    let dir = manifest.join(format!("../build/{name}"));
     let wasm_path = dir.join("monitors.wasm");
     let obj_path = dir.join("monitors.o");
     let map_path = dir.join("cm/imports.json");
-    for p in [&wasm_path, &obj_path, &map_path] {
+    for p in [&wasm_path, &obj_path] {
         if !p.exists() {
-            panic!("{} is missing: run MODULE=p3 scripts/pipeline.sh first (or build without feature `p3`)", p.display());
+            panic!("{} is missing: run MODULE={name} scripts/pipeline.sh first (or build without feature `{name}`)", p.display());
         }
         println!("cargo:rerun-if-changed={}", p.display());
     }
     let wasm = fs::read(&wasm_path).unwrap();
     let m = parse(&wasm);
+    assert!(m.imports.is_empty() || map_path.exists(), "{} is missing", map_path.display());
 
     // import name -> (component, memory index) from meld's import map
-    let map: serde_json::Value = serde_json::from_slice(&fs::read(&map_path).unwrap()).unwrap();
     let mut by_name: HashMap<String, (u64, Option<u64>)> = HashMap::new();
+    let map: serde_json::Value = match fs::read(&map_path) {
+        Ok(b) => serde_json::from_slice(&b).unwrap(),
+        Err(_) => serde_json::json!({ "imports": [] }),
+    };
     for i in map["imports"].as_array().unwrap() {
         let name = i["name"].as_str().unwrap().to_string();
         by_name.insert(name, (i["component"].as_u64().unwrap(), i["memory"]["index"].as_u64()));
@@ -58,19 +66,35 @@ pub fn generate(manifest: &Path, out: &Path) {
         v
     };
     let objcopy = objcopy();
-    let tmp = out.join("p3_renamed.o");
+    let tmp = out.join(format!("{name}_renamed.o"));
     let mut cmd = Command::new(&objcopy);
     for k in 1..m.memories.len() {
-        cmd.arg(format!("--rename-section=.synth.wasm_mem_{k}=.sdram.p3_mem_{k}"));
+        cmd.arg(format!("--rename-section=.synth.wasm_mem_{k}={mem_section}{name}_mem_{k}"));
     }
     for f in &elem_funcs {
-        cmd.arg(format!("--redefine-sym=func_{f}=p3_func_{f}"));
+        cmd.arg(format!("--redefine-sym=func_{f}={name}_func_{f}"));
+    }
+    // Several synth objects in one firmware: their exports and region symbols must not collide.
+    for e in &m.exports {
+        cmd.arg(format!("--redefine-sym={e}={name}:{e}"));
+    }
+    let mut synth_syms = vec!["__synth_mem_count".to_string()];
+    for k in 0..m.memories.len() {
+        synth_syms.push(format!("__synth_mem_size_{k}"));
+        synth_syms.push(format!("__synth_mem_region_{k}"));
+        if k > 0 {
+            synth_syms.push(format!("__synth_mem_base_{k}"));
+            synth_syms.push(format!("__synth_wasm_data_{k}"));
+        }
+    }
+    for s in &synth_syms {
+        cmd.arg(format!("--redefine-sym={s}={name}{s}"));
     }
     run(cmd.arg(&obj_path).arg(&tmp));
-    let linked = out.join("p3.o");
+    let linked = out.join(format!("{name}.o"));
     let mut cmd = Command::new(&objcopy);
     for f in &elem_funcs {
-        cmd.arg(format!("--globalize-symbol=p3_func_{f}"));
+        cmd.arg(format!("--globalize-symbol={name}_func_{f}"));
     }
     run(cmd.arg(&tmp).arg(&linked));
     println!("cargo:rustc-link-arg-bins={}", linked.display());
@@ -99,41 +123,47 @@ pub fn generate(manifest: &Path, out: &Path) {
     // --- p3_layout.rs: plain data
     let mut src = String::new();
     writeln!(src, "/// Size of each linear memory in bytes; memory 0 is the firmware's, at R11.").unwrap();
-    writeln!(src, "pub const P3_MEM_BYTES: [usize; {}] = {:?};", m.memories.len(), m.memories).unwrap();
-    writeln!(src, "pub const P3_WASM_BYTES: usize = {};", wasm.len()).unwrap();
-    writeln!(src, "pub const P3_AOT_TEXT_BYTES: usize = {aot_text};").unwrap();
-    writeln!(src, "pub const P3_GLOBALS_INIT: [u32; {}] = {:?};", m.globals.len(), m.globals).unwrap();
+    writeln!(src, "pub const {n_}_MEM_BYTES: [usize; {}] = {:?};", m.memories.len(), m.memories).unwrap();
+    writeln!(src, "pub const {n_}_WASM_BYTES: usize = {};", wasm.len()).unwrap();
+    writeln!(src, "pub const {n_}_AOT_TEXT_BYTES: usize = {aot_text};").unwrap();
+    writeln!(src, "pub const {n_}_GLOBALS_INIT: [u32; {}] = {:?};", m.globals.len(), m.globals).unwrap();
     writeln!(src, "/// Code-pointer words of all funcref tables, then as many type-id words (may be 0).").unwrap();
-    writeln!(src, "pub const P3_TABLE_WORDS: usize = {words};").unwrap();
-    writeln!(src, "pub const P3_TYPE_IDS: [u32; {}] = {:?};", type_ids.len(), type_ids).unwrap();
+    writeln!(src, "pub const {n_}_TABLE_WORDS: usize = {words};").unwrap();
+    writeln!(src, "pub const {n_}_TYPE_IDS: [u32; {}] = {:?};", type_ids.len(), type_ids).unwrap();
     writeln!(src, "/// Component instances (context slots).").unwrap();
-    writeln!(src, "pub const P3_INSTANCES: usize = {};", comps.len()).unwrap();
+    writeln!(src, "pub const {n_}_INSTANCES: usize = {};", comps.len()).unwrap();
     writeln!(src, "/// Active data segments: (memory, offset, bytes).").unwrap();
-    writeln!(src, "pub static P3_DATA: &[(usize, usize, &[u8])] = &[").unwrap();
+    writeln!(src, "pub static {n_}_DATA: &[(usize, usize, &[u8])] = &[").unwrap();
     for (i, (mem, off, bytes)) in m.data.iter().enumerate() {
-        let name = format!("p3_data_{i}.bin");
-        fs::write(out.join(&name), bytes).unwrap();
-        writeln!(src, "    ({mem}, {off}, include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{name}\"))),").unwrap();
+        let file = format!("{name}_data_{i}.bin");
+        fs::write(out.join(&file), bytes).unwrap();
+        writeln!(src, "    ({mem}, {off}, include_bytes!(concat!(env!(\"OUT_DIR\"), \"/{file}\"))),").unwrap();
     }
     writeln!(src, "];").unwrap();
-    fs::write(out.join("p3_layout.rs"), src).unwrap();
+    writeln!(src, "/// Whether the module calls through its tables (else the table region isn't written).").unwrap();
+    writeln!(src, "pub const {n_}_CALLS_INDIRECT: bool = {};", m.call_indirect).unwrap();
+    fs::write(out.join(format!("{name}_layout.rs")), src).unwrap();
 
     // --- p3_glue.rs: symbols, built-in providers and the table image
     let mut g = String::new();
     g.push_str("unsafe extern \"C\" {\n");
     for f in &elem_funcs {
-        writeln!(g, "    fn p3_func_{f}();").unwrap();
+        writeln!(g, "    #[link_name = \"{name}_func_{f}\"]\n    fn func_{f}();").unwrap();
     }
     for k in 1..m.memories.len() {
-        writeln!(g, "    static mut __synth_mem_base_{k}: u8;").unwrap();
+        writeln!(g, "    #[link_name = \"{name}__synth_mem_base_{k}\"]\n    static mut __synth_mem_base_{k}: u8;").unwrap();
     }
     let mut exports = Vec::new();
     for e in &m.exports {
-        if let Some(rest) = e.strip_prefix("[async-lift]") {
-            let (iface, func) = rest.split_once('#').unwrap();
+        // `[async-lift]iface#f` (P3) or `iface#f`; not `[callback]…` and other internals
+        let rest = e.strip_prefix("[async-lift]").unwrap_or(e);
+        if rest.starts_with('[') {
+            continue;
+        }
+        if let Some((iface, func)) = rest.split_once('#') {
             let short = iface.split('/').nth(1).unwrap().split('@').next().unwrap();
             let ident = format!("{}_{}", short, func).replace('-', "_");
-            writeln!(g, "    #[link_name = {e:?}]\n    fn {ident}();").unwrap();
+            writeln!(g, "    #[link_name = \"{name}:{e}\"]\n    fn {ident}();").unwrap();
             exports.push(ident);
         }
     }
@@ -190,11 +220,11 @@ pub fn generate(manifest: &Path, out: &Path) {
             Some(f) if (*f as usize) < m.imports.len() => {
                 writeln!(g, "        import_{f} as *const () as u32,").unwrap();
             }
-            Some(f) => writeln!(g, "        p3_func_{f} as *const () as u32,").unwrap(),
+            Some(f) => writeln!(g, "        func_{f} as *const () as u32,").unwrap(),
         }
     }
     writeln!(g, "    ]\n}}").unwrap();
-    fs::write(out.join("p3_glue.rs"), g).unwrap();
+    fs::write(out.join(format!("{name}_glue.rs")), g).unwrap();
 }
 
 struct Module {
@@ -207,6 +237,7 @@ struct Module {
     globals: Vec<u32>,
     data: Vec<(u32, u32, Vec<u8>)>,
     exports: Vec<String>,
+    call_indirect: bool,
 }
 
 fn parse(wasm: &[u8]) -> Module {
@@ -219,6 +250,7 @@ fn parse(wasm: &[u8]) -> Module {
         globals: vec![],
         data: vec![],
         exports: vec![],
+        call_indirect: false,
     };
     let const_i32 = |e: &wasmparser::ConstExpr| match e.get_operators_reader().read().unwrap() {
         Operator::I32Const { value } => value as u32,
@@ -290,6 +322,13 @@ fn parse(wasm: &[u8]) -> Module {
                     let e = e.unwrap();
                     if e.kind == wasmparser::ExternalKind::Func {
                         m.exports.push(e.name.to_string());
+                    }
+                }
+            }
+            Payload::CodeSectionEntry(body) => {
+                for op in body.get_operators_reader().unwrap() {
+                    if matches!(op.unwrap(), Operator::CallIndirect { .. }) {
+                        m.call_indirect = true;
                     }
                 }
             }

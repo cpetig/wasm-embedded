@@ -32,6 +32,9 @@ mod sdram;
 mod synth_abi;
 #[cfg(feature = "wasm2c")]
 mod w2c;
+#[cfg(feature = "multi")]
+#[allow(dead_code)] // generated layout items for tables and built-ins
+mod multi;
 
 use cortex_m::peripheral::DWT;
 use cortex_m_rt::{ExceptionFrame, exception};
@@ -159,6 +162,8 @@ impl Engine for monitors_core::Hub<p3::P3Parts> {
 }
 #[cfg(feature = "wasm2c")]
 wasm_engine!(w2c::W2c, |m| m.reset());
+#[cfg(feature = "multi")]
+wasm_engine!(multi::Multi, |m| m.reset());
 #[cfg(feature = "wasmtime")]
 wasm_engine!(pulley::Pulley, |m| {
     if let Err(e) = m.reset() {
@@ -175,8 +180,10 @@ pub const WASMTIME: usize = 3;
 pub const P3: usize = 4;
 /// wabt's wasm2c output compiled by clang (feature `wasm2c`).
 pub const W2C: usize = 5;
-pub const ENGINES: usize = 6;
-pub const ENGINE_NAMES: [&str; ENGINES] = ["native", "AoT", "wasmi", "wasmtime", "p3", "wasm2c"];
+/// The scalar components with one memory each, AoT (feature `multi`).
+pub const MULTI: usize = 6;
+pub const ENGINES: usize = 7;
+pub const ENGINE_NAMES: [&str; ENGINES] = ["native", "AoT", "wasmi", "wasmtime", "p3", "wasm2c", "multi"];
 
 /// Runs every op on all engines, times each, and checks they agree.
 struct Runners<'a> {
@@ -208,8 +215,8 @@ impl Runners<'_> {
         if !ok {
             self.mismatches += 1;
             error!(
-                "MISMATCH {}: native {=u32:#x} AoT {=u32:#x} wasmi {=u32:#x} wasmtime {=u32:#x} p3 {=u32:#x} wasm2c {=u32:#x}",
-                op, res[NATIVE], res[AOT], res[WASMI], res[WASMTIME], res[P3], res[W2C]
+                "MISMATCH {}: native {=u32:#x} AoT {=u32:#x} wasmi {=u32:#x} wasmtime {=u32:#x} p3 {=u32:#x} wasm2c {=u32:#x} multi {=u32:#x}",
+                op, res[NATIVE], res[AOT], res[WASMI], res[WASMTIME], res[P3], res[W2C], res[MULTI]
             );
         }
         res[AOT]
@@ -372,6 +379,17 @@ async fn main(_spawner: Spawner) {
         w2c
     };
 
+    #[cfg(feature = "multi")]
+    let mut multi = {
+        let m = multi::Multi::instantiate().unwrap();
+        info!(
+            "multi instance up: one memory per component, {} B in total; Thumb-2 {} B",
+            multi::Multi::memory_bytes(),
+            multi::Multi::aot_text_bytes()
+        );
+        m
+    };
+
     let base_cc = read_cc();
     info!("internal temperature at boot: {} cC", base_cc);
     let (freeze, overheat, rate) = (500, base_cc + 300, 150);
@@ -397,6 +415,10 @@ async fn main(_spawner: Spawner) {
             #[cfg(feature = "wasm2c")]
             Some(&mut w2c),
             #[cfg(not(feature = "wasm2c"))]
+            None,
+            #[cfg(feature = "multi")]
+            Some(&mut multi),
+            #[cfg(not(feature = "multi"))]
             None,
         ],
         cycles: [0; ENGINES],
@@ -436,8 +458,8 @@ async fn main(_spawner: Spawner) {
             dash.door_since = t;
             mask |= r.run(Op::Door { open: door_open, t });
             let c = r.cycles;
-            info!("door {} -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {} / p3 {} / wasm2c {}]",
-                if door_open { "opened" } else { "closed" }, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME], c[P3], c[W2C]);
+            info!("door {} -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {} / p3 {} / wasm2c {} / multi {}]",
+                if door_open { "opened" } else { "closed" }, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME], c[P3], c[W2C], c[MULTI]);
         }
         last_button = pressed;
 
@@ -449,8 +471,8 @@ async fn main(_spawner: Spawner) {
             dash.live_cycles = c;
             redraw = true;
             mask |= r.run(Op::Tick { t });
-            info!("{=u32:02}:{=u32:02}:{=u32:02} temp {} cC -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {} / p3 {} / wasm2c {}] mismatches {}",
-                (t / 3600) % 24, (t / 60) % 60, t % 60, cc, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME], c[P3], c[W2C], r.mismatches);
+            info!("{=u32:02}:{=u32:02}:{=u32:02} temp {} cC -> {} [cycles native {} / AoT {} / wasmi {} / wasmtime {} / p3 {} / wasm2c {} / multi {}] mismatches {}",
+                (t / 3600) % 24, (t / 60) % 60, t % 60, cc, Alerts(mask), c[NATIVE], c[AOT], c[WASMI], c[WASMTIME], c[P3], c[W2C], c[MULTI], r.mismatches);
             green.toggle();
         }
 
