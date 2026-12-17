@@ -91,32 +91,32 @@ On the board:
 At boot the firmware runs 1000 recorded inputs through all engines and logs the average
 cycles per temperature call, plus any mismatches.
 
-### Results (on hardware, 2026-12-08)
+### Results (on hardware, 2026-12-17)
 
 Average cycles per temperature reading over the 1000-input boot benchmark, at 168 MHz.
 `--safety-bounds software` in all rows. All engines agreed on every result.
 
 | engine | what runs | cycles | x native |
 |---|---|---|---|
-| native Rust | `monitors-core`, compiled for the firmware | 13 796 | 1 |
-| synth AoT (`main` at `c840aef4`) | meld's fused module, as Thumb-2 | 43 977 | 3.2 |
-| wasmi 2.0.5 | meld's fused module, heap in internal SRAM | 181 771 | 13.2 |
-| Wasmtime 53-dev, Pulley | the composed component (four memories), heap in SDRAM | 632 436 | 45.8 |
+| native Rust | `monitors-core`, compiled for the firmware | 14 792 | 1 |
+| synth AoT (`main` at `c840aef4`) | meld's fused module, as Thumb-2 | 51 344 | 3.5 |
+| wasmi 2.0.5 | meld's fused module, heap in internal SRAM | 169 493 | 11.5 |
+| Wasmtime 53-dev, Pulley | the composed component (four memories), heap in SDRAM | 677 577 | 45.8 |
 
 With the experimental native Thumb-2 Wasmtime engine added (feature `wasmtime-native`, 2026-12-17,
 default features plus `wasmtime-native`, one build, 0 mismatches):
 
 | engine | what runs | cycles | x native |
 |---|---|---|---|
-| native Rust | `monitors-core` | 13 796 | 1.00 |
-| synth AoT | meld's fused module, as Thumb-2 | 43 978 | 3.18 |
-| wasmi 2.0.5 | meld's fused module | 169 697 | 12.30 |
-| Wasmtime 53-dev, Pulley | the composed component, heap in SDRAM | 678 394 | 49.17 |
-| Wasmtime, native Thumb-2 (`wt-native`, fork) | the same composed component, as machine code in flash | 43 273 | 3.13 |
+| native Rust | `monitors-core` | 14 085 | 1.00 |
+| synth AoT | meld's fused module, as Thumb-2 | 43 977 | 3.12 |
+| wasmi 2.0.5 | meld's fused module | 169 691 | 12.04 |
+| Wasmtime 53-dev, Pulley | the composed component, heap in SDRAM | 678 614 | 48.17 |
+| Wasmtime, native Thumb-2 (`wt-native`, fork) | the same composed component, as machine code in flash | 36 077 | 2.56 |
 
 In an image with only native Rust, AoT and `wt-native` (`--no-default-features --features
-wasmtime-native`): native 14 864, AoT 51 337, `wt-native` 43 208 (2.90x native). That is the
-same code as the Pulley row, 15.7x faster than Pulley (678 394 / 43 273 in the combined build), at about
+wasmtime-native`): native 14 881, AoT 51 337, `wt-native` 36 005 (2.41x native). That is the
+same code as the Pulley row, 18.8x faster than Pulley (678 614 / 36 077 in the combined build), at about
 the speed of synth's AoT code for the fused module, while keeping the component boundaries. See
 [below](#wasmtime-with-native-thumb-2-code-experimental).
 
@@ -225,7 +225,7 @@ engine alone):
 | of which synth's code for the fused components | 19.4 KB, plus 13 KB data segments | 27.2 KB linear memory in CCM |
 | wasmi 2.0.5 (`stable`, `validate`, `auto-dispatch`) | +600 KB | 95 KB heap |
 | Wasmtime 53-dev (`runtime`, `component-model`, `pulley`, Pulley without SIMD) | +418 KB runtime, +48.6 KB precompiled component | 325 KB heap |
-| Wasmtime native Thumb-2 (fork, `runtime`, `component-model`, no Pulley), feature `wasmtime-native` | +about 400 KB runtime, +74.8 KB precompiled component (+3.4 KB alignment padding) | 292 KB heap |
+| Wasmtime native Thumb-2 (fork, `runtime`, `component-model`, no Pulley), feature `wasmtime-native` | +about 400 KB runtime, +62.1 KB precompiled component | 292 KB heap |
 | the same Wasmtime at opt-level "z" | +359 KB runtime | |
 | wasm2c + clang `-Os` | +27 KB code | 27.2 KB linear memory in CCM |
 | WAMR fast interpreter (`-Os`) | +92 KB runtime, +25.5 KB wasm | 75 KB heap |
@@ -234,26 +234,26 @@ engine alone):
 | of which code in SRAM: 15.2 KB code in a 35.1 KB `.aot` file | +35.1 KB | 94 KB heap (includes a copy of the file) |
 
 Image sizes (`llvm-size`, release, `.text`): default features (wasmi + Pulley) 1 133 056 B;
-`--no-default-features --features wasmtime-native` 694 240 B; default features plus
-`wasmtime-native` 1 577 524 B (it links: the two Wasmtime copies, the main checkout's and the
+`--no-default-features --features wasmtime-native` 665 552 B; default features plus
+`wasmtime-native` 1 549 132 B (it links: the two Wasmtime copies, the main checkout's and the
 fork's, coexist in one image). Earlier single-engine measurements: base without Wasmtime and wasmi
 85.9 KB, Pulley only 558.4 KB, native only 561.0 KB.
 
-Start-up: wasmi compiles the module at boot (about 9.4 M cycles); Wasmtime only deserialises the
+Start-up: wasmi compiles the module at boot (about 9.5 M cycles); Wasmtime only deserialises the
 precompiled component, in place from flash, and instantiates it (about 1.9 M cycles). WAMR needs
 about 10.6 M cycles to load and instantiate for the fast interpreter, 0.6 M for XIP and 1.4 M for
 AoT code in SRAM. The RAM figures for WAMR include the 27 KB linear memory and 8 KB of wasm stack.
-The native Thumb-2 Wasmtime engine loads and instantiates in about 1.9 M cycles (1 887 805 in the
-native-only image, 1 924 110 in the combined one), the same as Pulley (1 946 301).
+The native Thumb-2 Wasmtime engine loads and instantiates in about 1.9 M cycles (1 882 212 in the
+native-only image, 1 918 944 in the combined one), the same as Pulley (1 950 422).
 
 ### Wasmtime with native Thumb-2 code (experimental)
 
 `wt-native` (firmware feature `wasmtime-native`, `src/native.rs`) runs the same composed component
 as the Pulley engine, but the `.cwasm` holds native Thumb-2 machine code instead of Pulley
 bytecode. The code comes from the Cranelift **arm32 backend in Thumb-2 mode**, which exists only
-in an experimental fork of Wasmtime and is **not upstream**: branch `arm32-sp` of
+in an experimental fork of Wasmtime and is **not upstream**: branch `arm32-size` of
 `https://github.com/cpetig/wasmtime-adapter`, pinned to commit
-`91a8d020f6259676c35048b1d4ef8fe1db9fde31` (53.0.0-dev). The component is compiled ahead of time on
+`f51e2ce322a7cacd979b4e9324d15e78e44de217` (53.0.0-dev). The component is compiled ahead of time on
 the host and executed in place from flash (Wasmtime's `CustomCodeMemory`, nothing is copied to
 RAM). Linear memories are in the SDRAM heap, with explicit bounds checks and no signal-based
 traps (`src/native_config.rs`); the wasm stack is the real stack, limited to 16 KB.
@@ -289,7 +289,7 @@ checkout (e.g. `../../wasmtime.arm32-qemu/crates/wasmtime`) works with `cargo --
 if it lists every package of the fork's workspace (generated from `cargo metadata`). The published git revision (no patch) builds both images above, including the combined one.
 
 Float self-test (`firmware/fptest/fptest.wat`, generated by `firmware/fptest/gen.py`, compiled
-by `WASMTIME_NATIVE=1 scripts/pipeline.sh` to `build/fptest.thumb.cwasm`, 53.7 KB; run at boot by
+by `WASMTIME_NATIVE=1 scripts/pipeline.sh` to `build/fptest.thumb.cwasm`, 37.1 KB; run at boot by
 `src/fptest.rs`): f32 and f64 add/sub/mul/div/sqrt/min/max/copysign/neg/abs, floor/ceil/trunc/
 nearest, all compares, f32 <-> f64, i32/i64 <-> f32/f64 (signed, unsigned, saturating), traps for
 out-of-range and NaN truncations and an out-of-bounds f64 load, f64 `select`, f64 load/store
@@ -298,12 +298,12 @@ bit for bit (any NaN equals any NaN) with the expected one, computed by IEEE ari
 `gen.py` or, for the binary operations, in Rust on the MCU (f64 by compiler-builtins' soft-float).
 On the board (2026-12-17): **8 112 checks passed, 0 failed, 125 expected traps taken**. A loop of
 1000 Newton-sqrt steps plus a cubic in f64 gives the same bits as the Rust version of it; it takes
-6.68 M cycles in wasm (the builtins) against 3.89 M for native Rust, which is also soft-float
-(1.72x; combined image 6.75 M against 3.94 M), and for scale 57 k cycles for the f32 version of the loop on the VFP. Monitors with
-`has_fp64=false` (native-only image): `wt-native` 43 208 cycles (native 14 864, AoT 51 337), 0 mismatches.
+6.69 M cycles in wasm (the builtins) against 3.89 M for native Rust, which is also soft-float
+(1.72x; combined image 6.78 M against 3.94 M), and for scale 57 k cycles for the f32 version of the loop on the VFP. Monitors with
+`has_fp64=false` (native-only image): `wt-native` 36 005 cycles (native 14 881, AoT 51 337), 0 mismatches.
 
-Results are in the tables above: 3.1x native, about 15x faster than Pulley, 74.8 KB `.cwasm` (Pulley:
-49.8 KB; native `.text` 34 760 B vs Pulley bytecode 16 874 B), and a runtime of about 400 KB
+Results are in the tables above: 2.6x native, about 19x faster than Pulley, 62.1 KB `.cwasm` (Pulley:
+49.8 KB; native `.text` 20 904 B vs Pulley bytecode 16 874 B), and a runtime of about 400 KB
 (Pulley: about 422 KB), because the Pulley interpreter is not linked. SDRAM heap use is 292 KB
 (Pulley: 325 KB). As elsewhere, compare rows of one build.
 
@@ -311,16 +311,18 @@ Known limitations:
 
 - **No double-precision FPU on the Cortex-M4F** (FPv4-SP-D16). `native-precompile` therefore sets
   the arm32 setting `has_fp64=false` (`cranelift_flag_set`): f32 stays on the VFP, f64 values are
-  lowered to Wasmtime builtins (soft-float calls). This needs the fork's `arm32-sp` branch (the
-  pinned commit above predates the setting; the pin is bumped once that branch is pushed). The
+  lowered to Wasmtime builtins (soft-float calls). This needs the fork's `arm32-size` branch (the
+  pinned commit includes the setting). The
   firmware's engine accepts the artifact without further configuration, because Wasmtime checks only
   enabled flags against the host. A `.cwasm` compiled *without* the setting is rejected by a
   firmware engine that cannot probe the FPU, and if the probe is forced to say "yes" it dies with
   a HardFault (UsageFault, undefined instruction) in the first f64 function, as measured on the
-  board. The monitors component uses no floating point, so `monitors.thumb.cwasm` is the same
-  74 832 B as before.
-- **Code size is not optimized**: no 16-bit Thumb encodings, registers saved one by one in
-  prologues, and so on, hence 2x the Pulley bytecode.
+  board. The monitors component uses no floating point, so `monitors.thumb.cwasm` is
+  62 144 B.
+- **Code size is still larger than Pulley bytecode** (20.9 KB against 16.9 KB for the monitors).
+  The size reduction (native `.text` 34 832 -> 20 904 B, `.cwasm` 74.8 -> 62.1 KB, speed 43 273 ->
+  36 077 cycles) comes from the fork's `arm32-size` branch: 16-bit Thumb encodings, push/pop
+  prologues, compare-with-immediate and a shorter stack-limit check.
 - Experimental and unreviewed: the fork is not upstream, and a sibling dependency on a second copy
   of Wasmtime costs flash when combined with the Pulley engine (it links, as measured above).
 

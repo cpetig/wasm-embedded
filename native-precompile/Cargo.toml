@@ -13,4 +13,4 @@ publish = false
 [dependencies]
 # Branch `arm32-qemu` of the fork, pinned; must be the same commit as the firmware's
 # `wasmtime-arm32`. For a local checkout see the `[patch]` hint in README.md.
-wasmtime-arm32 = { package = "wasmtime", git = "https://github.com/cpetig/wasmtime-adapter", rev = "91a8d020f6259676c35048b1d4ef8fe1db9fde31", default-features = false, features = ["cranelift", "all-arch", "component-model", "runtime", "std"] }
+wasmtime-arm32 = { package = "wasmtime", git = "https://github.com/cpetig/wasmtime-adapter", rev = "f51e2ce322a7cacd979b4e9324d15e78e44de217", default-features = false, features = ["cranelift", "all-arch", "component-model", "runtime", "std"] }

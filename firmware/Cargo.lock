@@ -255,10 +255,10 @@ dependencies = [
 [[package]]
 name = "cranelift-bforest"
 version = "0.140.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
- "cranelift-entity 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "cranelift-entity 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
 ]
 
 [[package]]
@@ -273,11 +273,11 @@ dependencies = [
 [[package]]
 name = "cranelift-bitset"
 version = "0.140.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
  "serde",
  "serde_derive",
- "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
 ]
 
 [[package]]
@@ -344,12 +344,12 @@ dependencies = [
 [[package]]
 name = "cranelift-entity"
 version = "0.140.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
- "cranelift-bitset 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "cranelift-bitset 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
  "serde",
  "serde_derive",
- "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
 ]
 
 [[package]]
@@ -1204,11 +1204,11 @@ dependencies = [
 [[package]]
 name = "pulley-interpreter"
 version = "53.0.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
- "cranelift-bitset 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "pulley-macros 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "cranelift-bitset 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "pulley-macros 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
 ]
 
 [[package]]
@@ -1223,7 +1223,7 @@ dependencies = [
 [[package]]
 name = "pulley-macros"
 version = "53.0.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1756,7 +1756,7 @@ dependencies = [
  "wasmi",
  "wasmparser 0.264.0",
  "wasmtime 53.0.0-dev",
- "wasmtime 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "wasmtime 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
 ]
 
 [[package]]
@@ -1866,7 +1866,7 @@ dependencies = [
 [[package]]
 name = "wasmtime"
 version = "53.0.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
  "bitflags 2.13.2",
  "bumpalo",
@@ -1880,7 +1880,7 @@ dependencies = [
  "memfd",
  "object 0.41.1",
  "postcard",
- "pulley-interpreter 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "pulley-interpreter 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
  "rustix",
  "semver 1.0.28",
  "serde",
@@ -1888,12 +1888,12 @@ dependencies = [
  "smallvec",
  "target-lexicon",
  "wasmparser 0.264.0",
- "wasmtime-environ 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "wasmtime-internal-component-macro 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "wasmtime-internal-component-util 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "wasmtime-internal-unwinder 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "wasmtime-internal-versioned-export-macros 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "wasmtime-environ 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "wasmtime-internal-component-macro 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "wasmtime-internal-component-util 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "wasmtime-internal-unwinder 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "wasmtime-internal-versioned-export-macros 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
  "windows-sys 0.101.0",
 ]
 
@@ -1928,12 +1928,12 @@ dependencies = [
 [[package]]
 name = "wasmtime-environ"
 version = "53.0.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
  "anyhow",
- "cranelift-bforest 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "cranelift-bitset 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "cranelift-entity 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "cranelift-bforest 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "cranelift-bitset 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "cranelift-entity 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
  "hashbrown 0.17.2",
  "indexmap",
  "log",
@@ -1944,8 +1944,8 @@ dependencies = [
  "smallvec",
  "target-lexicon",
  "wasmparser 0.264.0",
- "wasmtime-internal-component-util 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "wasmtime-internal-component-util 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
 ]
 
 [[package]]
@@ -1964,14 +1964,14 @@ dependencies = [
 [[package]]
 name = "wasmtime-internal-component-macro"
 version = "53.0.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
  "anyhow",
  "proc-macro2",
  "quote",
  "syn 3.0.10",
- "wasmtime-internal-component-util 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
- "wasmtime-internal-wit-bindgen 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "wasmtime-internal-component-util 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
+ "wasmtime-internal-wit-bindgen 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
  "wit-parser",
 ]
 
@@ -1982,7 +1982,7 @@ version = "53.0.0-dev"
 [[package]]
 name = "wasmtime-internal-component-util"
 version = "53.0.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 
 [[package]]
 name = "wasmtime-internal-core"
@@ -1996,7 +1996,7 @@ dependencies = [
 [[package]]
 name = "wasmtime-internal-core"
 version = "53.0.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
  "hashbrown 0.17.2",
  "libm",
@@ -2039,11 +2039,11 @@ dependencies = [
 [[package]]
 name = "wasmtime-internal-unwinder"
 version = "53.0.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
  "log",
  "object 0.41.1",
- "wasmtime-environ 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31)",
+ "wasmtime-environ 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217)",
 ]
 
 [[package]]
@@ -2058,7 +2058,7 @@ dependencies = [
 [[package]]
 name = "wasmtime-internal-versioned-export-macros"
 version = "53.0.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2080,7 +2080,7 @@ dependencies = [
 [[package]]
 name = "wasmtime-internal-wit-bindgen"
 version = "53.0.0-dev"
-source = "git+https://github.com/cpetig/wasmtime-adapter?rev=91a8d020f6259676c35048b1d4ef8fe1db9fde31#91a8d020f6259676c35048b1d4ef8fe1db9fde31"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=f51e2ce322a7cacd979b4e9324d15e78e44de217#f51e2ce322a7cacd979b4e9324d15e78e44de217"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
