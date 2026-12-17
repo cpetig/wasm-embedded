@@ -30,6 +30,10 @@ mod pulley_config;
 mod native;
 #[cfg(feature = "wasmtime-native")]
 mod native_config;
+#[cfg(feature = "wasmtime-native")]
+mod fptest;
+#[cfg(feature = "wasmtime-native")]
+mod fptest_vectors;
 #[cfg(feature = "p3")]
 mod p3;
 mod sdram;
@@ -454,6 +458,9 @@ async fn main(_spawner: Spawner) {
         );
         n
     };
+    // Float self-test of the single-precision-only configuration (has_fp64=false).
+    #[cfg(feature = "wasmtime-native")]
+    fptest::run();
 
     #[cfg(feature = "p3")]
     let mut p3_hub = {

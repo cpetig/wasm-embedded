@@ -20,9 +20,20 @@ fn main() -> ExitCode {
         // SAFETY: `thumb_mode` is a plain ISA mode flag of the arm32 backend.
         unsafe { cfg.cranelift_flag_enable("thumb_mode") };
     }
+    // Cortex-M4F: FPv4-SP-D16 has no double-precision instructions; Wasmtime lowers f64 to builtins.
+    // SAFETY: `has_fp64` is a plain ISA flag of the arm32 backend.
+    // `NATIVE_FP64=1` keeps double-precision VFP code, for the negative control on the M4F only.
+    if env::var_os("NATIVE_FP64").is_none() {
+        unsafe { cfg.cranelift_flag_set("has_fp64", "false") };
+    }
     let engine = wasmtime_arm32::Engine::new(&cfg).expect("engine");
     let wasm = fs::read(&args[1]).expect("read component");
-    let cwasm = engine.precompile_component(&wasm).expect("precompile");
+    // A core module (the float self-test) or a component (the monitors), by the binary header.
+    let cwasm = if wasm.get(4..8) == Some(&[1, 0, 0, 0]) {
+        engine.precompile_module(&wasm).expect("precompile module")
+    } else {
+        engine.precompile_component(&wasm).expect("precompile")
+    };
     fs::write(&args[2], &cwasm).expect("write cwasm");
     println!("  {target}: {} B component -> {} B .cwasm", wasm.len(), cwasm.len());
     ExitCode::SUCCESS

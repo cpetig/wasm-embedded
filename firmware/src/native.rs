@@ -43,7 +43,7 @@ pub struct Native {
 /// The code runs where the `.cwasm` already is: flash, which is executable and never written, so
 /// there is nothing to protect or unprotect. The Cortex-M4 has no instruction cache, but a
 /// barrier pair is cheap insurance against prefetched stale instructions.
-struct FlashCode;
+pub(crate) struct FlashCode;
 
 impl CustomCodeMemory for FlashCode {
     fn required_alignment(&self) -> usize {

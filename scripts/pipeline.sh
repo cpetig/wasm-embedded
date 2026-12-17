@@ -106,6 +106,9 @@ else
   if [[ "${WASMTIME_NATIVE:-0}" == 1 && "$MODULE" != multi ]]; then
     cargo build --manifest-path "$ROOT/native-precompile/Cargo.toml" --release -q
     "$ROOT/native-precompile/target/release/native-precompile" "$CM/composed.wasm" "$OUT/monitors.thumb.cwasm"
+    # The float self-test (firmware/fptest/fptest.wat), compiled with has_fp64=false as well.
+    wasm-tools parse "$ROOT/firmware/fptest/fptest.wat" -o "$OUT/fptest.wasm"
+    "$ROOT/native-precompile/target/release/native-precompile" "$OUT/fptest.wasm" "$OUT/fptest.thumb.cwasm"
   fi
 fi
 wasm-tools validate --features wasm3,custom-page-sizes "$OUT/monitors.wasm"
