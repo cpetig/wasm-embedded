@@ -32,7 +32,7 @@ wasmtime = { path = "../../wasmtime/crates/wasmtime", default-features = false, 
 # The experimental arm32 (Thumb-2) Cranelift backend fork of Wasmtime, branch `arm32-qemu`, pinned
 # to a commit; used only by the `wasmtime-native` feature, next to (not instead of) the Wasmtime
 # above. For a local checkout, see the `[patch]` hint in README.md.
-wasmtime-arm32 = { package = "wasmtime", git = "https://github.com/cpetig/wasmtime-adapter", rev = "a2d80b239d613d5d0b42e58d232e7af15866910c", default-features = false, features = ["runtime", "component-model"], optional = true }
+wasmtime-arm32 = { package = "wasmtime", git = "https://github.com/cpetig/wasmtime-adapter", rev = "91a8d020f6259676c35048b1d4ef8fe1db9fde31", default-features = false, features = ["runtime", "component-model"], optional = true }
 embedded-alloc = "0.7.0"
 critical-section = "1"
 
