@@ -29,6 +29,10 @@ wasmi = { version = "2.0.5", default-features = false, features = ["stable", "va
 # host (pulley-precompile/). Must be the same Wasmtime source as pulley-precompile: the local
 # checkout next to this repository.
 wasmtime = { path = "../../wasmtime/crates/wasmtime", default-features = false, features = ["runtime", "component-model", "pulley"], optional = true }
+# The experimental arm32 (Thumb-2) Cranelift backend fork of Wasmtime, branch `arm32-qemu`, pinned
+# to a commit; used only by the `wasmtime-native` feature, next to (not instead of) the Wasmtime
+# above. For a local checkout, see the `[patch]` hint in README.md.
+wasmtime-arm32 = { package = "wasmtime", git = "https://github.com/cpetig/wasmtime-adapter", rev = "a2d80b239d613d5d0b42e58d232e7af15866910c", default-features = false, features = ["runtime", "component-model"], optional = true }
 embedded-alloc = "0.7.0"
 critical-section = "1"
 
@@ -40,6 +44,9 @@ monitors-core = { path = "../crates/monitors-core" }
 default = ["wasmi", "wasmtime"]
 wasmi = ["dep:wasmi"]
 wasmtime = ["dep:wasmtime"]
+# Wasmtime running the same component as native Thumb-2 code (build/monitors.thumb.cwasm from
+# native-precompile/), from the arm32 fork. No Pulley interpreter involved.
+wasmtime-native = ["dep:wasmtime-arm32"]
 # wohl's own async components (build/p3, `MODULE=p3 scripts/pipeline.sh`), AoT-compiled, with
 # the async built-ins provided by the firmware (src/p3.rs).
 p3 = []

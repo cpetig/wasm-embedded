@@ -1,0 +1,16 @@
+[package]
+name = "native-precompile"
+description = "Precompiles the composed component to native Thumb-2 code (arm32 Cranelift backend fork of Wasmtime) for the firmware"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# Own workspace, and the fork instead of the local Wasmtime checkout: pulley-precompile stays on
+# the checkout next to this repository.
+[workspace]
+
+[dependencies]
+# Branch `arm32-qemu` of the fork, pinned; must be the same commit as the firmware's
+# `wasmtime-arm32`. For a local checkout see the `[patch]` hint in README.md.
+wasmtime-arm32 = { package = "wasmtime", git = "https://github.com/cpetig/wasmtime-adapter", rev = "a2d80b239d613d5d0b42e58d232e7af15866910c", default-features = false, features = ["cranelift", "all-arch", "component-model", "runtime", "std"] }

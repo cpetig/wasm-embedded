@@ -248,8 +248,17 @@ dependencies = [
 name = "cranelift-bforest"
 version = "0.140.0-dev"
 dependencies = [
- "cranelift-entity",
- "wasmtime-internal-core",
+ "cranelift-entity 0.140.0-dev",
+ "wasmtime-internal-core 53.0.0-dev",
+]
+
+[[package]]
+name = "cranelift-bforest"
+version = "0.140.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
+dependencies = [
+ "cranelift-entity 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
 ]
 
 [[package]]
@@ -258,7 +267,17 @@ version = "0.140.0-dev"
 dependencies = [
  "serde",
  "serde_derive",
- "wasmtime-internal-core",
+ "wasmtime-internal-core 53.0.0-dev",
+]
+
+[[package]]
+name = "cranelift-bitset"
+version = "0.140.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
+dependencies = [
+ "serde",
+ "serde_derive",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
 ]
 
 [[package]]
@@ -267,19 +286,19 @@ version = "0.140.0-dev"
 dependencies = [
  "bumpalo",
  "cranelift-assembler-x64",
- "cranelift-bforest",
- "cranelift-bitset",
+ "cranelift-bforest 0.140.0-dev",
+ "cranelift-bitset 0.140.0-dev",
  "cranelift-codegen-meta",
  "cranelift-codegen-shared",
  "cranelift-control",
- "cranelift-entity",
+ "cranelift-entity 0.140.0-dev",
  "cranelift-isle",
  "gimli",
  "hashbrown 0.17.2",
  "libm",
  "log",
  "postcard",
- "pulley-interpreter",
+ "pulley-interpreter 53.0.0-dev",
  "regalloc2",
  "rustc-hash",
  "serde",
@@ -287,7 +306,7 @@ dependencies = [
  "sha2",
  "smallvec",
  "target-lexicon",
- "wasmtime-internal-core",
+ "wasmtime-internal-core 53.0.0-dev",
 ]
 
 [[package]]
@@ -298,7 +317,7 @@ dependencies = [
  "cranelift-codegen-shared",
  "cranelift-srcgen",
  "heck",
- "pulley-interpreter",
+ "pulley-interpreter 53.0.0-dev",
 ]
 
 [[package]]
@@ -316,10 +335,21 @@ dependencies = [
 name = "cranelift-entity"
 version = "0.140.0-dev"
 dependencies = [
- "cranelift-bitset",
+ "cranelift-bitset 0.140.0-dev",
  "serde",
  "serde_derive",
- "wasmtime-internal-core",
+ "wasmtime-internal-core 53.0.0-dev",
+]
+
+[[package]]
+name = "cranelift-entity"
+version = "0.140.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
+dependencies = [
+ "cranelift-bitset 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "serde",
+ "serde_derive",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
 ]
 
 [[package]]
@@ -342,7 +372,7 @@ version = "0.140.0-dev"
 dependencies = [
  "cranelift-codegen",
  "libc",
- "mach2",
+ "mach2 0.6.0",
  "target-lexicon",
 ]
 
@@ -784,7 +814,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -835,7 +865,7 @@ dependencies = [
  "libc",
  "log",
  "windows-core",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1003,6 +1033,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
+name = "mach2"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "173eb56ebc9c6be115dcacdefc557bd5f7d3692ea44e98dcfc0bd257c6292ab9"
+
+[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1074,7 +1110,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1095,6 +1131,15 @@ dependencies = [
  "crc32fast",
  "hashbrown 0.17.2",
  "indexmap",
+ "memchr",
+]
+
+[[package]]
+name = "object"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
+dependencies = [
  "memchr",
 ]
 
@@ -1151,14 +1196,34 @@ dependencies = [
 name = "pulley-interpreter"
 version = "53.0.0-dev"
 dependencies = [
- "cranelift-bitset",
- "pulley-macros",
- "wasmtime-internal-core",
+ "cranelift-bitset 0.140.0-dev",
+ "pulley-macros 53.0.0-dev",
+ "wasmtime-internal-core 53.0.0-dev",
+]
+
+[[package]]
+name = "pulley-interpreter"
+version = "53.0.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
+dependencies = [
+ "cranelift-bitset 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "pulley-macros 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
 ]
 
 [[package]]
 name = "pulley-macros"
 version = "53.0.0-dev"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "pulley-macros"
+version = "53.0.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1274,7 +1339,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1690,7 +1755,8 @@ dependencies = [
  "stm32-fmc",
  "wasmi",
  "wasmparser 0.264.0",
- "wasmtime",
+ "wasmtime 53.0.0-dev",
+ "wasmtime 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
 ]
 
 [[package]]
@@ -1775,11 +1841,11 @@ dependencies = [
  "indexmap",
  "libc",
  "log",
- "mach2",
+ "mach2 0.6.0",
  "memfd",
- "object",
+ "object 0.40.0",
  "postcard",
- "pulley-interpreter",
+ "pulley-interpreter 53.0.0-dev",
  "rustix",
  "semver 1.0.28",
  "serde",
@@ -1787,14 +1853,48 @@ dependencies = [
  "smallvec",
  "target-lexicon",
  "wasmparser 0.264.0",
- "wasmtime-environ",
- "wasmtime-internal-component-macro",
- "wasmtime-internal-component-util",
- "wasmtime-internal-core",
+ "wasmtime-environ 53.0.0-dev",
+ "wasmtime-internal-component-macro 53.0.0-dev",
+ "wasmtime-internal-component-util 53.0.0-dev",
+ "wasmtime-internal-core 53.0.0-dev",
  "wasmtime-internal-cranelift",
- "wasmtime-internal-unwinder",
- "wasmtime-internal-versioned-export-macros",
- "windows-sys",
+ "wasmtime-internal-unwinder 53.0.0-dev",
+ "wasmtime-internal-versioned-export-macros 53.0.0-dev",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "wasmtime"
+version = "53.0.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
+dependencies = [
+ "bitflags 2.13.2",
+ "bumpalo",
+ "cc",
+ "encoding_rs",
+ "foldhash",
+ "indexmap",
+ "libc",
+ "log",
+ "mach2 0.8.1",
+ "memfd",
+ "object 0.41.1",
+ "postcard",
+ "pulley-interpreter 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "rustix",
+ "semver 1.0.28",
+ "serde",
+ "serde_derive",
+ "smallvec",
+ "target-lexicon",
+ "wasmparser 0.264.0",
+ "wasmtime-environ 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "wasmtime-internal-component-macro 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "wasmtime-internal-component-util 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "wasmtime-internal-unwinder 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "wasmtime-internal-versioned-export-macros 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1803,14 +1903,14 @@ version = "53.0.0-dev"
 dependencies = [
  "anyhow",
  "cpp_demangle",
- "cranelift-bforest",
- "cranelift-bitset",
- "cranelift-entity",
+ "cranelift-bforest 0.140.0-dev",
+ "cranelift-bitset 0.140.0-dev",
+ "cranelift-entity 0.140.0-dev",
  "gimli",
  "hashbrown 0.17.2",
  "indexmap",
  "log",
- "object",
+ "object 0.40.0",
  "postcard",
  "rustc-demangle",
  "semver 1.0.28",
@@ -1821,8 +1921,31 @@ dependencies = [
  "wasm-encoder",
  "wasmparser 0.264.0",
  "wasmprinter",
- "wasmtime-internal-component-util",
- "wasmtime-internal-core",
+ "wasmtime-internal-component-util 53.0.0-dev",
+ "wasmtime-internal-core 53.0.0-dev",
+]
+
+[[package]]
+name = "wasmtime-environ"
+version = "53.0.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
+dependencies = [
+ "anyhow",
+ "cranelift-bforest 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "cranelift-bitset 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "cranelift-entity 0.140.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "hashbrown 0.17.2",
+ "indexmap",
+ "log",
+ "object 0.41.1",
+ "semver 1.0.28",
+ "serde",
+ "serde_derive",
+ "smallvec",
+ "target-lexicon",
+ "wasmparser 0.264.0",
+ "wasmtime-internal-component-util 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "wasmtime-internal-core 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
 ]
 
 [[package]]
@@ -1833,8 +1956,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
- "wasmtime-internal-component-util",
- "wasmtime-internal-wit-bindgen",
+ "wasmtime-internal-component-util 53.0.0-dev",
+ "wasmtime-internal-wit-bindgen 53.0.0-dev",
+ "wit-parser",
+]
+
+[[package]]
+name = "wasmtime-internal-component-macro"
+version = "53.0.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
+dependencies = [
+ "anyhow",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+ "wasmtime-internal-component-util 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
+ "wasmtime-internal-wit-bindgen 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
  "wit-parser",
 ]
 
@@ -1843,8 +1980,23 @@ name = "wasmtime-internal-component-util"
 version = "53.0.0-dev"
 
 [[package]]
+name = "wasmtime-internal-component-util"
+version = "53.0.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
+
+[[package]]
 name = "wasmtime-internal-core"
 version = "53.0.0-dev"
+dependencies = [
+ "hashbrown 0.17.2",
+ "libm",
+ "serde",
+]
+
+[[package]]
+name = "wasmtime-internal-core"
+version = "53.0.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
 dependencies = [
  "hashbrown 0.17.2",
  "libm",
@@ -1857,21 +2009,21 @@ version = "53.0.0-dev"
 dependencies = [
  "cranelift-codegen",
  "cranelift-control",
- "cranelift-entity",
+ "cranelift-entity 0.140.0-dev",
  "cranelift-frontend",
  "cranelift-native",
  "gimli",
  "itertools",
  "log",
- "object",
- "pulley-interpreter",
+ "object 0.40.0",
+ "pulley-interpreter 53.0.0-dev",
  "smallvec",
  "target-lexicon",
  "wasmparser 0.264.0",
- "wasmtime-environ",
- "wasmtime-internal-core",
- "wasmtime-internal-unwinder",
- "wasmtime-internal-versioned-export-macros",
+ "wasmtime-environ 53.0.0-dev",
+ "wasmtime-internal-core 53.0.0-dev",
+ "wasmtime-internal-unwinder 53.0.0-dev",
+ "wasmtime-internal-versioned-export-macros 53.0.0-dev",
 ]
 
 [[package]]
@@ -1880,13 +2032,33 @@ version = "53.0.0-dev"
 dependencies = [
  "cranelift-codegen",
  "log",
- "object",
- "wasmtime-environ",
+ "object 0.40.0",
+ "wasmtime-environ 53.0.0-dev",
+]
+
+[[package]]
+name = "wasmtime-internal-unwinder"
+version = "53.0.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
+dependencies = [
+ "log",
+ "object 0.41.1",
+ "wasmtime-environ 53.0.0-dev (git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c)",
 ]
 
 [[package]]
 name = "wasmtime-internal-versioned-export-macros"
 version = "53.0.0-dev"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "wasmtime-internal-versioned-export-macros"
+version = "53.0.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1906,12 +2078,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasmtime-internal-wit-bindgen"
+version = "53.0.0-dev"
+source = "git+https://github.com/cpetig/wasmtime-adapter?rev=a2d80b239d613d5d0b42e58d232e7af15866910c#a2d80b239d613d5d0b42e58d232e7af15866910c"
+dependencies = [
+ "anyhow",
+ "bitflags 2.13.2",
+ "heck",
+ "indexmap",
+ "wit-component",
+ "wit-parser",
+]
+
+[[package]]
 name = "winapi-util"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1962,6 +2147,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b39de7c7fe78858b0144c50c3fc000bab3be17d5e9b85b1053871693c7f7415"
 
 [[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+
+[[package]]
 name = "windows-result"
 version = "0.100.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1986,6 +2177,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
+dependencies = [
+ "windows-link 0.101.0",
 ]
 
 [[package]]

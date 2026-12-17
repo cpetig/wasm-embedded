@@ -26,6 +26,10 @@ mod interp;
 mod pulley;
 #[cfg(feature = "wasmtime")]
 mod pulley_config;
+#[cfg(feature = "wasmtime-native")]
+mod native;
+#[cfg(feature = "wasmtime-native")]
+mod native_config;
 #[cfg(feature = "p3")]
 mod p3;
 mod sdram;
@@ -175,6 +179,13 @@ wasm_engine!(pulley::Pulley, |m| {
     }
 });
 
+#[cfg(feature = "wasmtime-native")]
+wasm_engine!(native::Native, |m| {
+    if let Err(e) = m.reset() {
+        defmt::panic!("wasmtime-native reset: {}", defmt::Display2Format(&e));
+    }
+});
+
 /// Index of each engine in cycle arrays.
 pub const NATIVE: usize = 0;
 pub const AOT: usize = 1;
@@ -191,9 +202,11 @@ pub const MULTI: usize = 6;
 pub const WAMR_INTERP: usize = 7;
 pub const WAMR_XIP: usize = 8;
 pub const WAMR_RAM: usize = 9;
-pub const ENGINES: usize = 10;
+/// Wasmtime with native Thumb-2 code (feature `wasmtime-native`).
+pub const WASMTIME_NATIVE: usize = 10;
+pub const ENGINES: usize = 11;
 pub const ENGINE_NAMES: [&str; ENGINES] =
-    ["native", "AoT", "wasmi", "wasmtime", "p3", "wasm2c", "multi", "wamr-interp", "wamr-xip", "wamr-ram"];
+    ["native", "AoT", "wasmi", "wasmtime", "p3", "wasm2c", "multi", "wamr-interp", "wamr-xip", "wamr-ram", "wt-native"];
 
 /// Runs every op on all engines, times each, and checks they agree.
 struct Runners<'a> {
@@ -225,8 +238,8 @@ impl Runners<'_> {
         if !ok {
             self.mismatches += 1;
             error!(
-                "MISMATCH {}: native {=u32:#x} AoT {=u32:#x} wasmi {=u32:#x} wasmtime {=u32:#x} p3 {=u32:#x} wasm2c {=u32:#x} multi {=u32:#x} wamr-interp {=u32:#x} wamr-xip {=u32:#x} wamr-ram {=u32:#x}",
-                op, res[NATIVE], res[AOT], res[WASMI], res[WASMTIME], res[P3], res[W2C], res[MULTI], res[WAMR_INTERP], res[WAMR_XIP], res[WAMR_RAM]
+                "MISMATCH {}: native {=u32:#x} AoT {=u32:#x} wasmi {=u32:#x} wasmtime {=u32:#x} p3 {=u32:#x} wasm2c {=u32:#x} multi {=u32:#x} wamr-interp {=u32:#x} wamr-xip {=u32:#x} wamr-ram {=u32:#x} wt-native {=u32:#x}",
+                op, res[NATIVE], res[AOT], res[WASMI], res[WASMTIME], res[P3], res[W2C], res[MULTI], res[WAMR_INTERP], res[WAMR_XIP], res[WAMR_RAM], res[WASMTIME_NATIVE]
             );
         }
         res[AOT]
@@ -426,6 +439,22 @@ async fn main(_spawner: Spawner) {
         pulley
     };
 
+    #[cfg(feature = "wasmtime-native")]
+    let mut native_wt = {
+        let t0 = DWT::cycle_count();
+        let n = match native::Native::new() {
+            Ok(p) => p,
+            Err(e) => defmt::panic!("wasmtime-native: {}", defmt::Display2Format(&e)),
+        };
+        info!(
+            "wasmtime-native instance up: load+instantiate {} cycles, .cwasm {} B in flash, SDRAM heap used {} B",
+            DWT::cycle_count().wrapping_sub(t0),
+            native::CWASM_BYTES,
+            HEAPS.sdram.used()
+        );
+        n
+    };
+
     #[cfg(feature = "p3")]
     let mut p3_hub = {
         let t0 = DWT::cycle_count();
@@ -486,6 +515,10 @@ async fn main(_spawner: Spawner) {
             // WAMR ran on its own in the boot benchmark above (see `Alone`).
             None,
             None,
+            None,
+            #[cfg(feature = "wasmtime-native")]
+            Some(&mut native_wt),
+            #[cfg(not(feature = "wasmtime-native"))]
             None,
         ],
         cycles: [0; ENGINES],

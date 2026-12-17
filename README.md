@@ -50,8 +50,9 @@ flowchart LR
 | `crates/difftest` | Host tests: `diff.rs` compares native code, the composed component (Wasmtime) and the fused module (wasmi); `p3.rs` compares wohl's async components in Wasmtime with their fused module in wasmi, the async built-ins provided by the test. |
 | `firmware/` | Embassy app (separate workspace). `build.rs` links `build/monitors.o` and turns the module's data segments and globals into Rust constants. `src/synth_abi.rs` is the embedder side of synth's ABI. `src/interp.rs` runs the same module in wasmi (feature `wasmi`). `src/wamr.rs` runs it in WAMR (features `wamr-interp`, `wamr-aot`; `build_wamr.rs` compiles the runtime, `wamr/` is its platform layer). `src/pulley.rs` runs the composed component in Wasmtime's Pulley interpreter (feature `wasmtime`, configuration in `src/pulley_config.rs`). `src/p3.rs` (feature `p3`) runs wohl's own async components, with `build_p3.rs` generating the built-in providers, the funcref tables and the memory layout. `src/heap.rs` provides an SRAM heap for wasmi and an SDRAM heap for Wasmtime. `src/display.rs` drives the LCD (ILI9341 + LTDC, double-buffered 8-bit palette, framebuffers in SDRAM via `src/sdram.rs`); `src/dashboard.rs` draws it. |
 | `pulley-precompile/` | Host tool (own workspace): compiles `build/cm/composed.wasm` to `build/monitors.pulley32.cwasm` with the firmware's Wasmtime configuration. |
+| `native-precompile/` | Host tool (own workspace, depends on the arm32 Wasmtime fork instead of the local checkout): compiles `build/cm/composed.wasm` to native Thumb-2 code, `build/monitors.thumb.cwasm`, for the firmware feature `wasmtime-native` (`src/native.rs`, configuration in `src/native_config.rs`). |
 | `scripts/setup.sh` | Pinned meld binary (SHA-256 verified), synth built from a pinned `main` commit, WAMR sources and `wamrc` (SHA-256 verified), Rust targets, probe-rs, `third_party/` links. |
-| `scripts/pipeline.sh` | Builds the components, composes them (wac), fuses them (meld) and compiles the result to a Thumb-2 object (synth). `MODULE=single` builds the single core module instead, `SAFETY=` selects synth's bounds checking, `BULK_MEMORY=1` the module variant (see below). |
+| `scripts/pipeline.sh` | Builds the components, composes them (wac), fuses them (meld) and compiles the result to a Thumb-2 object (synth). `MODULE=single` builds the single core module instead, `SAFETY=` selects synth's bounds checking, `BULK_MEMORY=1` the module variant (see below), `WASMTIME_NATIVE=1` also builds `build/monitors.thumb.cwasm`. |
 | `third_party/{wohl,relay,wamr}` | Symlinks to the checkouts in `~/extsrc` (wohl uses `../relay` path dependencies). |
 
 ## Quick start
@@ -59,6 +60,11 @@ flowchart LR
 The Wasmtime engine builds from a Wasmtime checkout next to this repository (`../wasmtime`,
 tested at `a634bd2ce0`, 53.0.0-dev), because the firmware and `pulley-precompile` must use the
 same Wasmtime source. Without it, build the firmware with `--no-default-features --features wasmi`.
+The optional `wasmtime-native` feature uses a different Wasmtime, a pinned git fork (see
+[Wasmtime with native Thumb-2 code](#wasmtime-with-native-thumb-2-code-experimental)). Cargo
+resolves optional git dependencies even when the feature is off, so every fresh build, with or
+without that feature, clones the fork and its submodules once (about 660 MB, a minute or two,
+needs network). If libgit2 struggles with the submodules, set `CARGO_NET_GIT_FETCH_WITH_CLI=true`.
 
 ```sh
 scripts/setup.sh                 # once
@@ -96,6 +102,23 @@ Average cycles per temperature reading over the 1000-input boot benchmark, at 16
 | synth AoT (`main` at `c840aef4`) | meld's fused module, as Thumb-2 | 43 977 | 3.2 |
 | wasmi 2.0.5 | meld's fused module, heap in internal SRAM | 181 771 | 13.2 |
 | Wasmtime 53-dev, Pulley | the composed component (four memories), heap in SDRAM | 632 436 | 45.8 |
+
+With the experimental native Thumb-2 Wasmtime engine added (feature `wasmtime-native`, 2026-12-17,
+default features plus `wasmtime-native`, one build, 0 mismatches):
+
+| engine | what runs | cycles | x native |
+|---|---|---|---|
+| native Rust | `monitors-core` | 13 796 | 1.00 |
+| synth AoT | meld's fused module, as Thumb-2 | 43 978 | 3.18 |
+| wasmi 2.0.5 | meld's fused module | 169 704 | 12.30 |
+| Wasmtime 53-dev, Pulley | the composed component, heap in SDRAM | 678 458 | 49.17 |
+| Wasmtime, native Thumb-2 (`wt-native`, fork) | the same composed component, as machine code in flash | 43 254 | 3.13 |
+
+In an image with only native Rust, AoT and `wt-native` (`--no-default-features --features
+wasmtime-native`): native 14 906, AoT 51 337, `wt-native` 43 285 (2.90x native). That is the
+same code as the Pulley row, 15.7x faster than Pulley (678 458 / 43 254 in the first build), at about
+the speed of synth's AoT code for the fused module, while keeping the component boundaries. See
+[below](#wasmtime-with-native-thumb-2-code-experimental).
 
 **All ten engines in one build** (`--features p3,wasm2c,multi,wamr-interp,wamr-aot`, after the
 pipeline for each `MODULE`), 0 mismatches:
@@ -202,6 +225,7 @@ engine alone):
 | of which synth's code for the fused components | 19.4 KB, plus 13 KB data segments | 27.2 KB linear memory in CCM |
 | wasmi 2.0.5 (`stable`, `validate`, `auto-dispatch`) | +600 KB | 95 KB heap |
 | Wasmtime 53-dev (`runtime`, `component-model`, `pulley`, Pulley without SIMD) | +418 KB runtime, +48.6 KB precompiled component | 325 KB heap |
+| Wasmtime native Thumb-2 (fork, `runtime`, `component-model`, no Pulley), feature `wasmtime-native` | +about 400 KB runtime, +74.8 KB precompiled component (+3.4 KB alignment padding) | 292 KB heap |
 | the same Wasmtime at opt-level "z" | +359 KB runtime | |
 | wasm2c + clang `-Os` | +27 KB code | 27.2 KB linear memory in CCM |
 | WAMR fast interpreter (`-Os`) | +92 KB runtime, +25.5 KB wasm | 75 KB heap |
@@ -209,10 +233,74 @@ engine alone):
 | of which XIP: 16.8 KB code in a 33.8 KB `.aot` file | +33.8 KB | 41 KB heap |
 | of which code in SRAM: 15.2 KB code in a 35.1 KB `.aot` file | +35.1 KB | 94 KB heap (includes a copy of the file) |
 
+Image sizes (`llvm-size`, release, `.text`): default features (wasmi + Pulley) 1 133 056 B;
+`--no-default-features --features wasmtime-native` 565 200 B; default features plus
+`wasmtime-native` 1 440 444 B (it links: the two Wasmtime copies, the main checkout's and the
+fork's, coexist in one image). Earlier single-engine measurements: base without Wasmtime and wasmi
+85.9 KB, Pulley only 558.4 KB, native only 561.0 KB.
+
 Start-up: wasmi compiles the module at boot (about 9.4 M cycles); Wasmtime only deserialises the
 precompiled component, in place from flash, and instantiates it (about 1.9 M cycles). WAMR needs
 about 10.6 M cycles to load and instantiate for the fast interpreter, 0.6 M for XIP and 1.4 M for
 AoT code in SRAM. The RAM figures for WAMR include the 27 KB linear memory and 8 KB of wasm stack.
+The native Thumb-2 Wasmtime engine loads and instantiates in about 1.9 M cycles (1 894 412 in the
+native-only image, 1 934 630 in the combined one), the same as Pulley (1 946 301).
+
+### Wasmtime with native Thumb-2 code (experimental)
+
+`wt-native` (firmware feature `wasmtime-native`, `src/native.rs`) runs the same composed component
+as the Pulley engine, but the `.cwasm` holds native Thumb-2 machine code instead of Pulley
+bytecode. The code comes from the Cranelift **arm32 backend in Thumb-2 mode**, which exists only
+in an experimental fork of Wasmtime and is **not upstream**: branch `arm32-qemu` of
+`https://github.com/cpetig/wasmtime-adapter`, pinned to commit
+`a2d80b239d613d5d0b42e58d232e7af15866910c` (53.0.0-dev). The component is compiled ahead of time on
+the host and executed in place from flash (Wasmtime's `CustomCodeMemory`, nothing is copied to
+RAM). Linear memories are in the SDRAM heap, with explicit bounds checks and no signal-based
+traps (`src/native_config.rs`); the wasm stack is the real stack, limited to 16 KB.
+
+```mermaid
+flowchart LR
+    C[composed.wasm] --> P[native-precompile<br/>Cranelift arm32 / Thumb-2]
+    P --> W[build/monitors.thumb.cwasm]
+    W -->|include_bytes, run in place from flash| F[firmware, feature wasmtime-native<br/>Wasmtime runtime from the fork]
+    C --> Q[pulley-precompile<br/>main checkout]
+    Q --> R[build/monitors.pulley32.cwasm]
+    R --> G[firmware, feature wasmtime<br/>Pulley interpreter]
+```
+
+Build:
+
+```sh
+WASMTIME_NATIVE=1 scripts/pipeline.sh     # also builds build/monitors.thumb.cwasm with native-precompile
+cd firmware
+cargo build --release --no-default-features --features wasmtime-native   # native Rust + AoT + wt-native
+cargo build --release --features wasmtime-native                         # everything, Pulley and wasmi too
+probe-rs run --chip STM32F429ZITx target/thumbv7em-none-eabihf/release/wasm-monitor-fw
+```
+
+(The `cargo run` runner passes `--connect-under-reset`, which does not attach on every board; the
+plain `probe-rs run` above does. Flashing the 1.4 MB combined image takes about a minute.)
+
+The firmware depends on the fork as `wasmtime-arm32 = { package = "wasmtime", git = ... }`, next
+to the unchanged `wasmtime` path dependency of the Pulley engine, so the other engines keep using
+the Wasmtime checkout next to this repository. For development against a local checkout of the fork,
+a `[patch."https://github.com/cpetig/wasmtime-adapter"]` section pointing `wasmtime` at the
+checkout (e.g. `../../wasmtime.arm32-qemu/crates/wasmtime`) should work in
+`firmware/.cargo/config.toml` and `native-precompile/.cargo/config.toml`; this is untested.
+
+Results are in the tables above: 3.1x native, about 15x faster than Pulley, 74.8 KB `.cwasm` (Pulley:
+49.8 KB; native `.text` 34 760 B vs Pulley bytecode 16 874 B), and a runtime of about 400 KB
+(Pulley: about 422 KB), because the Pulley interpreter is not linked. SDRAM heap use is 292 KB
+(Pulley: 325 KB). As elsewhere, compare rows of one build.
+
+Known limitations:
+
+- **No `f64` on the Cortex-M4F** (single-precision FPU only): the backend would emit double-precision
+  VFP instructions. The monitors workload uses no floating point, so the component does not hit it.
+- **Code size is not optimized**: no 16-bit Thumb encodings, registers saved one by one in
+  prologues, and so on, hence 2x the Pulley bytecode.
+- Experimental and unreviewed: the fork is not upstream, and a sibling dependency on a second copy
+  of Wasmtime costs flash when combined with the Pulley engine (it links, as measured above).
 
 ### Host differential test
 

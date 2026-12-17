@@ -12,6 +12,9 @@
 #                               meld side by side, one memory each (docs/p3-gaps.md). The firmware
 #                               can't run this one yet.
 #   SAFETY=software|mask|none   synth --safety-bounds (default: software = inline bounds checks)
+#   WASMTIME_NATIVE=0|1         1: also build build/monitors.thumb.cwasm (native Thumb-2 code from the
+#                               arm32 Wasmtime fork, native-precompile/) for firmware feature
+#                               `wasmtime-native`. Default 0.
 #   BULK_MEMORY=0|1             0 (default): build an MVP wasm module (no bulk-memory), with core
 #                               rebuilt for it, so struct copies are word-wise memcpy calls inside
 #                               the module. 1: rustc's default features; memory.copy/fill instructions,
@@ -97,6 +100,12 @@ else
     "$ROOT/pulley-precompile/target/release/pulley-precompile" "$CM/composed.wasm" "$OUT/monitors.pulley32.cwasm"
   else
     echo "  no ../wasmtime checkout: skipping Pulley; build the firmware with --no-default-features --features wasmi"
+  fi
+  # Native Thumb-2 Wasmtime (firmware feature `wasmtime-native`), only when asked for: the arm32
+  # fork of Wasmtime is fetched from git and built (native-precompile/).
+  if [[ "${WASMTIME_NATIVE:-0}" == 1 && "$MODULE" != multi ]]; then
+    cargo build --manifest-path "$ROOT/native-precompile/Cargo.toml" --release -q
+    "$ROOT/native-precompile/target/release/native-precompile" "$CM/composed.wasm" "$OUT/monitors.thumb.cwasm"
   fi
 fi
 wasm-tools validate --features wasm3,custom-page-sizes "$OUT/monitors.wasm"
