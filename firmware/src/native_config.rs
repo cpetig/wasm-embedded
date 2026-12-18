@@ -18,6 +18,7 @@ pub fn config(target: Option<&str>) -> wasmtime_arm32::Config {
     // Wasm frames live on the real (MSP) stack here; see native.rs for how this was sized.
     c.max_wasm_stack(16 * 1024);
     c.wasm_relaxed_simd(false);
-    c.wasm_simd(false);
+    // SIMD test branch: v128 integer operations on the arm32 backend.
+    c.wasm_simd(true);
     c
 }

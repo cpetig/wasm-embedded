@@ -1,0 +1,153 @@
+//! SIMD self-test and benchmark for the native Wasmtime engine (feature `wasmtime-native`):
+//! `build/simdtest.thumb.cwasm` is `simdtest/simdtest.wat`, whose v128 code runs as ARMv6 SIMD
+//! instructions (`uadd8`, `usub16`) on vectors held in D-register pairs. Every result is checked
+//! against a Rust model, and the vector kernel is timed against the same kernel in scalar wasm.
+
+use alloc::sync::Arc;
+use core::ptr::NonNull;
+use cortex_m::peripheral::DWT;
+use defmt::{error, info};
+use wasmtime_arm32::{Engine, Instance, Module, Store};
+
+use crate::heap::in_sdram;
+use crate::native::FlashCode;
+use crate::native_config::config;
+
+#[repr(C, align(4096))]
+struct Aligned<T: ?Sized>(T);
+
+static CWASM: &Aligned<[u8]> =
+    &Aligned(*include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../build/simdtest.thumb.cwasm")));
+
+const N: usize = 1024;
+const A: usize = 0;
+const B: usize = 1025;
+const C: usize = 4096;
+const D: usize = 8192;
+
+/// The kernel: bytewise `a + b`, then 16-bit `(a + b) - a` (little-endian halves).
+fn kernel_ref(a: &[u8], b: &[u8]) -> [u8; N] {
+    let mut c = [0u8; N];
+    for i in 0..N {
+        c[i] = a[i].wrapping_add(b[i]);
+    }
+    for i in (0..N).step_by(2) {
+        let x = u16::from_le_bytes([c[i], c[i + 1]]).wrapping_sub(u16::from_le_bytes([a[i], a[i + 1]]));
+        c[i..i + 2].copy_from_slice(&x.to_le_bytes());
+    }
+    c
+}
+
+/// The `calls` export: `v = (v -8 k) +16 g` with `g += 3` (bytewise) each round. The global
+/// `g` persists across calls, so it is passed in and out.
+fn calls_ref(n: u32, g: &mut [u8; 16]) -> u32 {
+    let mut v: [u8; 16] = core::array::from_fn(|i| i as u8 + 1);
+    let k: [u8; 16] = {
+        let h: [i16; 8] = [1, -1, 2, -2, 3, -3, 4, -4];
+        let mut k = [0u8; 16];
+        for (i, x) in h.iter().enumerate() {
+            k[2 * i..2 * i + 2].copy_from_slice(&x.to_le_bytes());
+        }
+        k
+    };
+    for _ in 0..n {
+        for x in g.iter_mut() {
+            *x = x.wrapping_add(3);
+        }
+        let mut d = [0u8; 16];
+        for i in 0..16 {
+            d[i] = v[i].wrapping_sub(k[i]);
+        }
+        for i in (0..16).step_by(2) {
+            let x = u16::from_le_bytes([d[i], d[i + 1]]).wrapping_add(u16::from_le_bytes([g[i], g[i + 1]]));
+            v[i..i + 2].copy_from_slice(&x.to_le_bytes());
+        }
+    }
+    u32::from_le_bytes([v[0], v[1], v[2], v[3]])
+}
+
+pub fn run() {
+    in_sdram(run_inner)
+}
+
+fn run_inner() {
+    let engine = match Engine::new(&{
+        let mut c = config(None);
+        c.with_custom_code_memory(Some(Arc::new(FlashCode)));
+        c
+    }) {
+        Ok(e) => e,
+        Err(e) => defmt::panic!("simdtest engine: {}", defmt::Display2Format(&e)),
+    };
+    // SAFETY: produced by native-precompile with this configuration, in flash, never modified.
+    let module = match unsafe { Module::deserialize_raw(&engine, NonNull::from(&CWASM.0)) } {
+        Ok(m) => m,
+        Err(e) => defmt::panic!("simdtest module: {}", defmt::Display2Format(&e)),
+    };
+    let mut store = Store::new(&engine, ());
+    let inst = match Instance::new(&mut store, &module, &[]) {
+        Ok(i) => i,
+        Err(e) => defmt::panic!("simdtest instance: {}", defmt::Display2Format(&e)),
+    };
+    let mem = inst.get_memory(&mut store, "mem").unwrap();
+    let vec = inst.get_typed_func::<u32, ()>(&mut store, "vec").unwrap();
+    let scalar = inst.get_typed_func::<u32, ()>(&mut store, "scalar").unwrap();
+    let calls = inst.get_typed_func::<u32, u32>(&mut store, "calls").unwrap();
+
+    // Pseudo-random inputs (xorshift32).
+    let mut s = 0x1234_5678u32;
+    {
+        let m = mem.data_mut(&mut store);
+        for i in 0..N {
+            for base in [A, B] {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                m[base + i] = s as u8;
+            }
+        }
+    }
+    let want = {
+        let m = mem.data(&store);
+        kernel_ref(&m[A..A + N], &m[B..B + N])
+    };
+
+    let mut fail = 0u32;
+    vec.call(&mut store, 1).unwrap();
+    scalar.call(&mut store, 1).unwrap();
+    {
+        let m = mem.data(&store);
+        for (name, base) in [("vec", C), ("scalar", D)] {
+            if let Some(i) = (0..N).find(|&i| m[base + i] != want[i]) {
+                error!("simdtest FAIL {}: byte {} got {=u8:#x}, want {=u8:#x}", name, i, m[base + i], want[i]);
+                fail += 1;
+            }
+        }
+    }
+    let mut g = [0u8; 16];
+    for n in [1u32, 2, 7, 1000] {
+        let got = calls.call(&mut store, n).unwrap();
+        let want = calls_ref(n, &mut g);
+        if got != want {
+            error!("simdtest FAIL calls({}): got {=u32:#x}, want {=u32:#x}", n, got, want);
+            fail += 1;
+        }
+    }
+
+    const REPS: u32 = 100;
+    let t0 = DWT::cycle_count();
+    vec.call(&mut store, REPS).unwrap();
+    let t_vec = DWT::cycle_count().wrapping_sub(t0);
+    let t0 = DWT::cycle_count();
+    scalar.call(&mut store, REPS).unwrap();
+    let t_scalar = DWT::cycle_count().wrapping_sub(t0);
+    info!(
+        "simdtest kernel ({} x {} B, i8x16.add + i16x8.sub): v128 {} cycles, scalar wasm {} cycles, speedup x100 {}; .cwasm {} B",
+        REPS, N, t_vec, t_scalar, t_scalar as u64 * 100 / t_vec as u64, CWASM.0.len()
+    );
+    if fail == 0 {
+        info!("simdtest: ALL PASSED");
+    } else {
+        error!("simdtest: FAILED ({} checks)", fail);
+    }
+}

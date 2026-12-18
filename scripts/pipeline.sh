@@ -109,6 +109,9 @@ else
     # The float self-test (firmware/fptest/fptest.wat), compiled with has_fp64=false as well.
     wasm-tools parse "$ROOT/firmware/fptest/fptest.wat" -o "$OUT/fptest.wasm"
     "$ROOT/native-precompile/target/release/native-precompile" "$OUT/fptest.wasm" "$OUT/fptest.thumb.cwasm"
+    # The SIMD self-test (firmware/simdtest/simdtest.wat).
+    wasm-tools parse "$ROOT/firmware/simdtest/simdtest.wat" -o "$OUT/simdtest.wasm"
+    "$ROOT/native-precompile/target/release/native-precompile" "$OUT/simdtest.wasm" "$OUT/simdtest.thumb.cwasm"
   fi
 fi
 wasm-tools validate --features wasm3,custom-page-sizes "$OUT/monitors.wasm"

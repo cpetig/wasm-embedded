@@ -33,6 +33,8 @@ mod native_config;
 #[cfg(feature = "wasmtime-native")]
 mod fptest;
 #[cfg(feature = "wasmtime-native")]
+mod simdtest;
+#[cfg(feature = "wasmtime-native")]
 mod fptest_vectors;
 #[cfg(feature = "p3")]
 mod p3;
@@ -461,6 +463,8 @@ async fn main(_spawner: Spawner) {
     // Float self-test of the single-precision-only configuration (has_fp64=false).
     #[cfg(feature = "wasmtime-native")]
     fptest::run();
+    #[cfg(feature = "wasmtime-native")]
+    simdtest::run();
 
     #[cfg(feature = "p3")]
     let mut p3_hub = {

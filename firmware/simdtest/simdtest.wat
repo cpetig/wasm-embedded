@@ -1,0 +1,55 @@
+;; SIMD self-test and benchmark for the native arm32 engine: the same kernel
+;; with v128 (i8x16.add, i16x8.sub, unaligned v128.load/store) and with
+;; scalar loads and stores. Buffers: A at 0, B at 1024+1 (unaligned), C at
+;; 4096 (vector result), D at 8192 (scalar result), 1024 bytes each.
+(module
+  (memory (export "mem") 1)
+
+  (func (export "vec") (param $reps i32)
+    (local $i i32) (local $c v128)
+    (loop $r
+      (local.set $i (i32.const 0))
+      (loop $l
+        (local.set $c (i8x16.add (v128.load (local.get $i))
+                                 (v128.load offset=1025 (local.get $i))))
+        (v128.store offset=4096 (local.get $i)
+          (i16x8.sub (local.get $c) (v128.load (local.get $i))))
+        (local.set $i (i32.add (local.get $i) (i32.const 16)))
+        (br_if $l (i32.lt_u (local.get $i) (i32.const 1024))))
+      (local.set $reps (i32.sub (local.get $reps) (i32.const 1)))
+      (br_if $r (local.get $reps))))
+
+  ;; The same with scalar code: bytewise add, then 16-bit subtract.
+  (func (export "scalar") (param $reps i32)
+    (local $i i32)
+    (loop $r
+      (local.set $i (i32.const 0))
+      (loop $l
+        (i32.store8 offset=8192 (local.get $i)
+          (i32.add (i32.load8_u (local.get $i)) (i32.load8_u offset=1025 (local.get $i))))
+        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br_if $l (i32.lt_u (local.get $i) (i32.const 1024))))
+      (local.set $i (i32.const 0))
+      (loop $l
+        (i32.store16 offset=8192 (local.get $i)
+          (i32.sub (i32.load16_u offset=8192 (local.get $i)) (i32.load16_u (local.get $i))))
+        (local.set $i (i32.add (local.get $i) (i32.const 2)))
+        (br_if $l (i32.lt_u (local.get $i) (i32.const 1024))))
+      (local.set $reps (i32.sub (local.get $reps) (i32.const 1)))
+      (br_if $r (local.get $reps))))
+
+  ;; v128 across calls, as parameters and results, and in a global.
+  (global $g (mut v128) (v128.const i32x4 0 0 0 0))
+  (func $mix (param v128 v128) (result v128)
+    (i16x8.add (i8x16.sub (local.get 0) (local.get 1)) (global.get $g)))
+  (func (export "calls") (param $n i32) (result i32)
+    (local $v v128)
+    (local.set $v (v128.const i8x16 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16))
+    (loop $l
+      (global.set $g (i8x16.add (global.get $g) (v128.const i8x16 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3)))
+      (local.set $v (call $mix (local.get $v) (v128.const i16x8 1 -1 2 -2 3 -3 4 -4)))
+      (local.set $n (i32.sub (local.get $n) (i32.const 1)))
+      (br_if $l (local.get $n)))
+    (v128.store offset=12288 (i32.const 0) (local.get $v))
+    (i32.load offset=12288 (i32.const 0)))
+)
