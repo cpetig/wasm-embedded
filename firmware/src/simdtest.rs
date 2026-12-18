@@ -66,6 +66,33 @@ fn calls_ref(n: u32, g: &mut [u8; 16]) -> u32 {
     u32::from_le_bytes([v[0], v[1], v[2], v[3]])
 }
 
+/// The `lanes` export, on a little-endian byte image of the vector.
+fn lanes_ref(x: u32) -> u32 {
+    let w = |v: &[u8; 16], i: usize| u32::from_le_bytes([v[4 * i], v[4 * i + 1], v[4 * i + 2], v[4 * i + 3]]);
+    let h = |v: &[u8; 16], i: usize| u16::from_le_bytes([v[2 * i], v[2 * i + 1]]);
+    let mut v = [x as u8; 16];
+    v[5] = 0x81;
+    v[14..16].copy_from_slice(&(x.wrapping_add(0x1234) as u16).to_le_bytes());
+    v[4..8].copy_from_slice(&x.wrapping_mul(3).to_le_bytes());
+    for i in 0..4 {
+        let n = w(&v, i).wrapping_add(0x0100_0001);
+        v[4 * i..4 * i + 4].copy_from_slice(&n.to_le_bytes());
+    }
+    for i in 0..8 {
+        let n = h(&v, i).wrapping_add(x as u16);
+        v[2 * i..2 * i + 2].copy_from_slice(&n.to_le_bytes());
+    }
+    let mut s = v[5] as i8 as i32 as u32;
+    s = s.wrapping_add(v[15] as u32);
+    s = s.wrapping_add(h(&v, 7) as i16 as i32 as u32);
+    s = s.wrapping_add(h(&v, 2) as u32);
+    s = s.wrapping_add(w(&v, 1));
+    s = s.wrapping_add(w(&v, 2));
+    // f32 lane 3, f64 lane 1, f32 splat (2.0), i64 lanes 0 and 1 (high word 1).
+    s = s.wrapping_add(x).wrapping_add(x).wrapping_add(2).wrapping_add(x).wrapping_add(1);
+    s
+}
+
 pub fn run() {
     in_sdram(run_inner)
 }
@@ -93,6 +120,7 @@ fn run_inner() {
     let vec = inst.get_typed_func::<u32, ()>(&mut store, "vec").unwrap();
     let scalar = inst.get_typed_func::<u32, ()>(&mut store, "scalar").unwrap();
     let calls = inst.get_typed_func::<u32, u32>(&mut store, "calls").unwrap();
+    let lanes = inst.get_typed_func::<u32, u32>(&mut store, "lanes").unwrap();
 
     // Pseudo-random inputs (xorshift32).
     let mut s = 0x1234_5678u32;
@@ -133,6 +161,17 @@ fn run_inner() {
             fail += 1;
         }
     }
+    let mut lane_checks = 0u32;
+    for x in [0u32, 1, 2, 7, 100, 127, 0x7f, 0x80, 0xff, 1000, 0x7fff, 0x8000, 0xfffe, 123_456, 0x00ff_ff00] {
+        let got = lanes.call(&mut store, x).unwrap();
+        let want = lanes_ref(x);
+        lane_checks += 1;
+        if got != want {
+            error!("simdtest FAIL lanes({=u32:#x}): got {=u32:#x}, want {=u32:#x}", x, got, want);
+            fail += 1;
+        }
+    }
+    info!("simdtest: {} lane/splat checks done", lane_checks);
 
     const REPS: u32 = 100;
     let t0 = DWT::cycle_count();
