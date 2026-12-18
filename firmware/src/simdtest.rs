@@ -93,6 +93,14 @@ fn lanes_ref(x: u32) -> u32 {
     s
 }
 
+/// The shuffle masks of the `perm` export, in order.
+const PERM_MASKS: [[u8; 16]; 4] = [
+    [24, 25, 26, 27, 28, 29, 30, 31, 0, 1, 2, 3, 4, 5, 6, 7],
+    [12, 13, 14, 15, 20, 21, 22, 23, 4, 5, 6, 7, 4, 5, 6, 7],
+    [16, 17, 18, 19, 20, 21, 22, 23, 28, 29, 30, 31, 0, 1, 2, 3],
+    [31, 0, 30, 1, 29, 2, 28, 3, 5, 5, 5, 5, 16, 8, 24, 15],
+];
+
 pub fn run() {
     in_sdram(run_inner)
 }
@@ -121,6 +129,7 @@ fn run_inner() {
     let scalar = inst.get_typed_func::<u32, ()>(&mut store, "scalar").unwrap();
     let calls = inst.get_typed_func::<u32, u32>(&mut store, "calls").unwrap();
     let lanes = inst.get_typed_func::<u32, u32>(&mut store, "lanes").unwrap();
+    let perm = inst.get_typed_func::<(), ()>(&mut store, "perm").unwrap();
 
     // Pseudo-random inputs (xorshift32).
     let mut s = 0x1234_5678u32;
@@ -172,6 +181,50 @@ fn run_inner() {
         }
     }
     info!("simdtest: {} lane/splat checks done", lane_checks);
+
+    // Shuffles and swizzle on pseudo-random bytes; indices cover 0..=255.
+    let mut perm_checks = 0u32;
+    for round in 0..64u32 {
+        {
+            let m = mem.data_mut(&mut store);
+            for i in 0..48 {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                m[16384 + i] = s as u8;
+            }
+            // Mostly in-range indices in even rounds, any byte in odd ones.
+            if round % 2 == 0 {
+                for i in 0..16 {
+                    m[16416 + i] %= 20;
+                }
+            }
+        }
+        perm.call(&mut store, ()).unwrap();
+        let m = mem.data(&store);
+        let xy = &m[16384..16416];
+        for (k, mask) in PERM_MASKS.iter().enumerate() {
+            for i in 0..16 {
+                let (got, want) = (m[16432 + 16 * k + i], xy[usize::from(mask[i])]);
+                perm_checks += 1;
+                if got != want {
+                    error!("simdtest FAIL shuffle {} byte {}: got {=u8:#x}, want {=u8:#x}", k, i, got, want);
+                    fail += 1;
+                }
+            }
+        }
+        for i in 0..16 {
+            let idx = usize::from(m[16416 + i]);
+            let want = if idx < 16 { xy[idx] } else { 0 };
+            let got = m[16496 + i];
+            perm_checks += 1;
+            if got != want {
+                error!("simdtest FAIL swizzle byte {} (index {}): got {=u8:#x}, want {=u8:#x}", i, idx, got, want);
+                fail += 1;
+            }
+        }
+    }
+    info!("simdtest: {} shuffle/swizzle byte checks done", perm_checks);
 
     const REPS: u32 = 100;
     let t0 = DWT::cycle_count();

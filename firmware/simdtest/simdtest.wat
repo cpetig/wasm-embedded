@@ -80,4 +80,21 @@
     (local.set $s (i32.add (local.get $s) (i32.wrap_i64 (i64x2.extract_lane 0 (local.get $w)))))
     (local.set $s (i32.add (local.get $s) (i32.wrap_i64 (i64.shr_u (i64x2.extract_lane 1 (local.get $w)) (i64.const 32)))))
     (local.get $s))
+  ;; Byte permutations: each shuffle strategy and swizzle, on two vectors and
+  ;; an index vector read from memory at 16384 (x), 16400 (y), 16416 (idx);
+  ;; the results go to 16432 + 16 * k.
+  (func (export "perm")
+    (local $x v128) (local $y v128)
+    (local.set $x (v128.load (i32.const 16384)))
+    (local.set $y (v128.load (i32.const 16400)))
+    (v128.store (i32.const 16432)
+      (i8x16.shuffle 24 25 26 27 28 29 30 31 0 1 2 3 4 5 6 7 (local.get $x) (local.get $y)))
+    (v128.store (i32.const 16448)
+      (i8x16.shuffle 12 13 14 15 20 21 22 23 4 5 6 7 4 5 6 7 (local.get $x) (local.get $y)))
+    (v128.store (i32.const 16464)
+      (i8x16.shuffle 16 17 18 19 20 21 22 23 28 29 30 31 0 1 2 3 (local.get $x) (local.get $y)))
+    (v128.store (i32.const 16480)
+      (i8x16.shuffle 31 0 30 1 29 2 28 3 5 5 5 5 16 8 24 15 (local.get $x) (local.get $y)))
+    (v128.store (i32.const 16496)
+      (i8x16.swizzle (local.get $x) (v128.load (i32.const 16416)))))
 )
