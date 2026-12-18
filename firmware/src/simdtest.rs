@@ -227,6 +227,7 @@ fn run_inner() {
     let lanes = inst.get_typed_func::<u32, u32>(&mut store, "lanes").unwrap();
     let perm = inst.get_typed_func::<(), ()>(&mut store, "perm").unwrap();
     let cmp = inst.get_typed_func::<(), ()>(&mut store, "cmp").unwrap();
+    let bits = inst.get_typed_func::<u32, ()>(&mut store, "bits").unwrap();
 
     // Pseudo-random inputs (xorshift32).
     let mut s = 0x1234_5678u32;
@@ -383,6 +384,62 @@ fn run_inner() {
         }
     }
     info!("simdtest: {} compare/min/max/saturate lane checks done", cmp_checks);
+
+    // Bitwise operations, bitselect, select, neg and bitmask.
+    let mut bit_checks = 0u32;
+    for round in 0..200u32 {
+        {
+            let m = mem.data_mut(&mut store);
+            for i in 0..48 {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                m[20000 + i] = s as u8;
+            }
+        }
+        let c = [0u32, 1, 0x8000_0000, 7][(round % 4) as usize];
+        bits.call(&mut store, c).unwrap();
+        let m = mem.data(&store);
+        let (x, y, z) = (&m[20000..20016], &m[20016..20032], &m[20032..20048]);
+        let mut want = [[0u8; 16]; 11];
+        for i in 0..16 {
+            want[0][i] = x[i] & y[i];
+            want[1][i] = x[i] | y[i];
+            want[2][i] = x[i] ^ y[i];
+            want[3][i] = x[i] & !y[i];
+            want[4][i] = !x[i];
+            want[5][i] = (x[i] & z[i]) | (y[i] & !z[i]);
+            want[6][i] = if c != 0 { x[i] } else { y[i] };
+            want[7][i] = x[i].wrapping_neg();
+        }
+        for (k, lane_bytes) in [(8usize, 2usize), (9, 4), (10, 8)] {
+            for (l, chunk) in x.chunks(lane_bytes).enumerate() {
+                let v = chunk.iter().rev().fold(0u64, |a, &b| (a << 8) | u64::from(b)).wrapping_neg();
+                want[k][l * lane_bytes..(l + 1) * lane_bytes].copy_from_slice(&v.to_le_bytes()[..lane_bytes]);
+            }
+        }
+        for (k, w) in want.iter().enumerate() {
+            let got = &m[28672 + 16 * k..28688 + 16 * k];
+            bit_checks += 1;
+            if got != w {
+                error!("simdtest FAIL bits op {} (c={}): got {=[u8]:x}, want {=[u8]:x}", k, c, got, w[..]);
+                fail += 1;
+            }
+        }
+        for (k, lane_bytes) in [1usize, 2, 4, 8].into_iter().enumerate() {
+            let want = x
+                .chunks(lane_bytes)
+                .enumerate()
+                .fold(0u32, |acc, (l, chunk)| acc | (u32::from(chunk[lane_bytes - 1] >> 7) << l));
+            let got = u32::from_le_bytes(m[29696 + 4 * k..29700 + 4 * k].try_into().unwrap());
+            bit_checks += 1;
+            if got != want {
+                error!("simdtest FAIL bitmask {}-byte lanes: got {=u32:#x}, want {=u32:#x}", lane_bytes, got, want);
+                fail += 1;
+            }
+        }
+    }
+    info!("simdtest: {} bitwise/select/neg/bitmask checks done", bit_checks);
 
     const REPS: u32 = 100;
     let t0 = DWT::cycle_count();
