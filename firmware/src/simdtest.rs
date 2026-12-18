@@ -197,6 +197,155 @@ fn lanes_of(v: &[u8], bits: u32) -> impl Iterator<Item = u64> + '_ {
     v.chunks(n).map(|c| c.iter().rev().fold(0u64, |acc, &x| (acc << 8) | u64::from(x)))
 }
 
+/// The operations of the `arith` export, in order (`#c`: by the constant `c`).
+const ARITH_OPS: [&str; 68] = [
+    "i16x8.mul",
+    "i32x4.mul",
+    "i64x2.mul",
+    "i8x16.avgr_u",
+    "i16x8.avgr_u",
+    "i16x8.q15mulr_sat_s",
+    "i32x4.dot_i16x8_s",
+    "i8x16.narrow_i16x8_s",
+    "i8x16.narrow_i16x8_u",
+    "i16x8.narrow_i32x4_s",
+    "i16x8.narrow_i32x4_u",
+    "i16x8.extmul_low_i8x16_s",
+    "i16x8.extmul_low_i8x16_u",
+    "i16x8.extmul_high_i8x16_s",
+    "i16x8.extmul_high_i8x16_u",
+    "i32x4.extmul_low_i16x8_s",
+    "i32x4.extmul_low_i16x8_u",
+    "i32x4.extmul_high_i16x8_s",
+    "i32x4.extmul_high_i16x8_u",
+    "i64x2.extmul_low_i32x4_s",
+    "i64x2.extmul_low_i32x4_u",
+    "i64x2.extmul_high_i32x4_s",
+    "i64x2.extmul_high_i32x4_u",
+    "i8x16.abs",
+    "i16x8.abs",
+    "i32x4.abs",
+    "i64x2.abs",
+    "i8x16.popcnt",
+    "i16x8.extend_low_i8x16_s",
+    "i16x8.extend_low_i8x16_u",
+    "i16x8.extend_high_i8x16_s",
+    "i16x8.extend_high_i8x16_u",
+    "i32x4.extend_low_i16x8_s",
+    "i32x4.extend_low_i16x8_u",
+    "i32x4.extend_high_i16x8_s",
+    "i32x4.extend_high_i16x8_u",
+    "i64x2.extend_low_i32x4_s",
+    "i64x2.extend_low_i32x4_u",
+    "i64x2.extend_high_i32x4_s",
+    "i64x2.extend_high_i32x4_u",
+    "i16x8.extadd_pairwise_i8x16_s",
+    "i16x8.extadd_pairwise_i8x16_u",
+    "i32x4.extadd_pairwise_i16x8_s",
+    "i32x4.extadd_pairwise_i16x8_u",
+    "i8x16.shl",
+    "i8x16.shr_s",
+    "i8x16.shr_u",
+    "i16x8.shl",
+    "i16x8.shr_s",
+    "i16x8.shr_u",
+    "i32x4.shl",
+    "i32x4.shr_s",
+    "i32x4.shr_u",
+    "i64x2.shl",
+    "i64x2.shr_s",
+    "i64x2.shr_u",
+    "i8x16.shl#9",
+    "i8x16.shr_s#3",
+    "i16x8.shr_s#5",
+    "i16x8.shr_u#17",
+    "i32x4.shl#7",
+    "i64x2.shr_s#40",
+    "v128.load8x8_s",
+    "v128.load8x8_u",
+    "v128.load16x4_s",
+    "v128.load16x4_u",
+    "v128.load32x2_s",
+    "v128.load32x2_u",
+];
+
+fn sx(v: u64, bits: u32) -> i64 {
+    ((v << (64 - bits)) as i64) >> (64 - bits)
+}
+
+fn to_lanes(v: &[u8], bits: u32) -> [u64; 16] {
+    let mut out = [0u64; 16];
+    for (o, l) in out.iter_mut().zip(lanes_of(v, bits)) {
+        *o = l;
+    }
+    out
+}
+
+fn from_lanes(l: &[u64], bits: u32) -> [u8; 16] {
+    let n = (bits / 8) as usize;
+    let mut out = [0u8; 16];
+    for i in 0..16 / n {
+        out[i * n..(i + 1) * n].copy_from_slice(&l[i].to_le_bytes()[..n]);
+    }
+    out
+}
+
+/// The result of an `ARITH_OPS` operation on `x`, `y` (shift amount `n`;
+/// the extending loads read `ld`).
+fn arith_ref(op: &str, x: &[u8], y: &[u8], ld: &[u8], n: u32) -> [u8; 16] {
+    let (op, n) = match op.split_once('#') {
+        Some((o, c)) => (o, c.parse().unwrap()),
+        None => (op, n),
+    };
+    let (shape, name) = op.split_once('.').unwrap();
+    let signed = name.ends_with("_s");
+    if let Some(l) = name.strip_prefix("load") {
+        // `load8x8_s` etc.: `ld`'s half-width lanes, extended.
+        let hb: u32 = l.split('x').next().unwrap().parse().unwrap();
+        let src = to_lanes(ld, hb);
+        let bits = 2 * hb;
+        let m = if bits == 64 { u64::MAX } else { (1 << bits) - 1 };
+        let r: [u64; 16] = core::array::from_fn(|i| if signed { sx(src[i], hb) as u64 & m } else { src[i] });
+        return from_lanes(&r, bits);
+    }
+    let bits: u32 = shape[1..].split('x').next().unwrap().parse().unwrap();
+    let lanes = (128 / bits) as usize;
+    let m = if bits == 64 { u64::MAX } else { (1 << bits) - 1 };
+    let (a, b) = (to_lanes(x, bits), to_lanes(y, bits));
+    let hb = (bits / 2).max(8);
+    let (ha, hy) = (to_lanes(x, hb), to_lanes(y, hb));
+    let ext = |v: u64| if signed { sx(v, hb) as u64 & m } else { v };
+    let off = if name.contains("high") { lanes } else { 0 };
+    let sh = n % bits;
+    let mut r = [0u64; 16];
+    for i in 0..lanes {
+        r[i] = match name {
+            "mul" => a[i].wrapping_mul(b[i]) & m,
+            "avgr_u" => (a[i] + b[i] + 1) >> 1,
+            "q15mulr_sat_s" => ((sx(a[i], 16) * sx(b[i], 16) + 0x4000) >> 15).clamp(-32768, 32767) as u64 & m,
+            "dot_i16x8_s" => {
+                (sx(ha[2 * i], 16) * sx(hy[2 * i], 16) + sx(ha[2 * i + 1], 16) * sx(hy[2 * i + 1], 16)) as u64 & m
+            }
+            "abs" => sx(a[i], bits).unsigned_abs() & m,
+            "popcnt" => u64::from(a[i].count_ones()),
+            "shl" => (a[i] << sh) & m,
+            "shr_u" => a[i] >> sh,
+            "shr_s" => (sx(a[i], bits) >> sh) as u64 & m,
+            _ if name.starts_with("narrow") => {
+                let (wa, wb) = (to_lanes(x, 2 * bits), to_lanes(y, 2 * bits));
+                let v = sx(if i < lanes / 2 { wa[i] } else { wb[i - lanes / 2] }, 2 * bits);
+                let (lo, hi) = if signed { (-(1i64 << (bits - 1)), (1i64 << (bits - 1)) - 1) } else { (0, (1i64 << bits) - 1) };
+                v.clamp(lo, hi) as u64 & m
+            }
+            _ if name.starts_with("extmul") => ext(ha[off + i]).wrapping_mul(ext(hy[off + i])) & m,
+            _ if name.starts_with("extend") => ext(ha[off + i]),
+            _ if name.starts_with("extadd") => ext(ha[2 * i]).wrapping_add(ext(ha[2 * i + 1])) & m,
+            _ => defmt::panic!("arith_ref: {}", op),
+        };
+    }
+    from_lanes(&r, bits)
+}
+
 pub fn run() {
     in_sdram(run_inner)
 }
@@ -228,6 +377,7 @@ fn run_inner() {
     let perm = inst.get_typed_func::<(), ()>(&mut store, "perm").unwrap();
     let cmp = inst.get_typed_func::<(), ()>(&mut store, "cmp").unwrap();
     let bits = inst.get_typed_func::<u32, ()>(&mut store, "bits").unwrap();
+    let arith = inst.get_typed_func::<u32, ()>(&mut store, "arith").unwrap();
 
     // Pseudo-random inputs (xorshift32).
     let mut s = 0x1234_5678u32;
@@ -440,6 +590,38 @@ fn run_inner() {
         }
     }
     info!("simdtest: {} bitwise/select/neg/bitmask checks done", bit_checks);
+
+    // Multiplies, narrowing/widening, pairwise adds, abs, popcnt, shifts and
+    // extending loads, with extreme lanes mixed in.
+    let mut arith_checks = 0u32;
+    for round in 0..200u32 {
+        {
+            let m = mem.data_mut(&mut store);
+            for i in 0..32 {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                m[20000 + i] = s as u8;
+                if round % 4 == 3 {
+                    m[20000 + i] = [0x80, 0x7f, 0xff, 0x00, 0x80, 0x00][(s >> 8) as usize % 6];
+                }
+            }
+        }
+        let n = round.wrapping_mul(7) % 70;
+        arith.call(&mut store, n).unwrap();
+        let m = mem.data(&store);
+        let (x, y, ld) = (&m[20000..20016], &m[20016..20032], &m[20003..20011]);
+        for (k, op) in ARITH_OPS.iter().enumerate() {
+            let got = &m[32768 + 16 * k..32784 + 16 * k];
+            let want = arith_ref(op, x, y, ld, n);
+            arith_checks += 1;
+            if got != want {
+                error!("simdtest FAIL {} (n={}): x {=[u8]:x} y {=[u8]:x} got {=[u8]:x}, want {=[u8]:x}", op, n, x, y, got, want[..]);
+                fail += 1;
+            }
+        }
+    }
+    info!("simdtest: {} integer arithmetic/shift/extend checks done", arith_checks);
 
     const REPS: u32 = 100;
     let t0 = DWT::cycle_count();
