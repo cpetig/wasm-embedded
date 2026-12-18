@@ -101,6 +101,102 @@ const PERM_MASKS: [[u8; 16]; 4] = [
     [31, 0, 30, 1, 29, 2, 28, 3, 5, 5, 5, 5, 16, 8, 24, 15],
 ];
 
+/// The binary operations of the `cmp` export, in order: (lane bits, operation).
+const CMP_OPS: [(u32, &str); 56] = [
+    (8, "eq"),
+    (8, "ne"),
+    (8, "lt_s"),
+    (8, "lt_u"),
+    (8, "gt_s"),
+    (8, "gt_u"),
+    (8, "le_s"),
+    (8, "le_u"),
+    (8, "ge_s"),
+    (8, "ge_u"),
+    (8, "min_s"),
+    (8, "min_u"),
+    (8, "max_s"),
+    (8, "max_u"),
+    (8, "add_sat_s"),
+    (8, "add_sat_u"),
+    (8, "sub_sat_s"),
+    (8, "sub_sat_u"),
+    (16, "eq"),
+    (16, "ne"),
+    (16, "lt_s"),
+    (16, "lt_u"),
+    (16, "gt_s"),
+    (16, "gt_u"),
+    (16, "le_s"),
+    (16, "le_u"),
+    (16, "ge_s"),
+    (16, "ge_u"),
+    (16, "min_s"),
+    (16, "min_u"),
+    (16, "max_s"),
+    (16, "max_u"),
+    (16, "add_sat_s"),
+    (16, "add_sat_u"),
+    (16, "sub_sat_s"),
+    (16, "sub_sat_u"),
+    (32, "eq"),
+    (32, "ne"),
+    (32, "lt_s"),
+    (32, "lt_u"),
+    (32, "gt_s"),
+    (32, "gt_u"),
+    (32, "le_s"),
+    (32, "le_u"),
+    (32, "ge_s"),
+    (32, "ge_u"),
+    (32, "min_s"),
+    (32, "min_u"),
+    (32, "max_s"),
+    (32, "max_u"),
+    (64, "eq"),
+    (64, "ne"),
+    (64, "lt_s"),
+    (64, "gt_s"),
+    (64, "le_s"),
+    (64, "ge_s"),
+];
+
+/// One lane of a `CMP_OPS` operation (lanes as unsigned `bits`-bit values).
+fn cmp_lane(bits: u32, op: &str, a: u64, b: u64) -> u64 {
+    let mask = if bits == 64 { u64::MAX } else { (1u64 << bits) - 1 };
+    let sx = |v: u64| ((v << (64 - bits)) as i64) >> (64 - bits);
+    let (sa, sb) = (sx(a), sx(b));
+    let t = |c: bool| if c { mask } else { 0 };
+    let smax = (mask >> 1) as i64;
+    let smin = if bits == 64 { i64::MIN } else { -(1i64 << (bits - 1)) };
+    match op {
+        "eq" => t(a == b),
+        "ne" => t(a != b),
+        "lt_s" => t(sa < sb),
+        "lt_u" => t(a < b),
+        "gt_s" => t(sa > sb),
+        "gt_u" => t(a > b),
+        "le_s" => t(sa <= sb),
+        "le_u" => t(a <= b),
+        "ge_s" => t(sa >= sb),
+        "ge_u" => t(a >= b),
+        "min_s" => if sa < sb { a } else { b },
+        "min_u" => a.min(b),
+        "max_s" => if sa > sb { a } else { b },
+        "max_u" => a.max(b),
+        "add_sat_s" => ((sa + sb).clamp(smin, smax) as u64) & mask,
+        "sub_sat_s" => ((sa - sb).clamp(smin, smax) as u64) & mask,
+        "add_sat_u" => (a + b).min(mask),
+        "sub_sat_u" => a.saturating_sub(b),
+        _ => unreachable!(),
+    }
+}
+
+fn lanes_of(v: &[u8], bits: u32) -> impl Iterator<Item = u64> + '_ {
+    let n = (bits / 8) as usize;
+    v.chunks(n).map(|c| c.iter().rev().fold(0u64, |acc, &x| (acc << 8) | u64::from(x)))
+}
+
 pub fn run() {
     in_sdram(run_inner)
 }
@@ -130,6 +226,7 @@ fn run_inner() {
     let calls = inst.get_typed_func::<u32, u32>(&mut store, "calls").unwrap();
     let lanes = inst.get_typed_func::<u32, u32>(&mut store, "lanes").unwrap();
     let perm = inst.get_typed_func::<(), ()>(&mut store, "perm").unwrap();
+    let cmp = inst.get_typed_func::<(), ()>(&mut store, "cmp").unwrap();
 
     // Pseudo-random inputs (xorshift32).
     let mut s = 0x1234_5678u32;
@@ -225,6 +322,67 @@ fn run_inner() {
         }
     }
     info!("simdtest: {} shuffle/swizzle byte checks done", perm_checks);
+
+    // Compares, min/max, saturating ops and any/all_true on pseudo-random
+    // lanes, with equal and zero lanes mixed in.
+    let mut cmp_checks = 0u32;
+    for round in 0..200u32 {
+        {
+            let m = mem.data_mut(&mut store);
+            for i in 0..32 {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                m[20000 + i] = s as u8;
+            }
+            // Some rounds copy x's bytes into y (equal lanes), or zero some
+            // of x (for all_true), or use extreme values.
+            for i in 0..16 {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                match (round % 4, s % 4) {
+                    (1, 0) | (1, 1) => m[20016 + i] = m[20000 + i],
+                    (2, 0) => m[20000 + i] = 0,
+                    (3, 0) => m[20000 + i] = 0x80,
+                    (3, 1) => m[20016 + i] = 0x7f,
+                    (3, 2) => m[20000 + i] = 0xff,
+                    _ => {}
+                }
+            }
+            if round % 8 == 7 {
+                // All lanes non-zero.
+                for i in 0..16 {
+                    m[20000 + i] |= 1;
+                }
+            }
+        }
+        cmp.call(&mut store, ()).unwrap();
+        let m = mem.data(&store);
+        let (x, y) = (&m[20000..20016], &m[20016..20032]);
+        for (k, &(bits, op)) in CMP_OPS.iter().enumerate() {
+            let got = &m[20480 + 16 * k..20496 + 16 * k];
+            for (lane, ((a, b), g)) in lanes_of(x, bits).zip(lanes_of(y, bits)).zip(lanes_of(got, bits)).enumerate() {
+                let want = cmp_lane(bits, op, a, b);
+                cmp_checks += 1;
+                if g != want {
+                    error!("simdtest FAIL i{}x {} lane {}: {=u64:#x}, {=u64:#x} -> got {=u64:#x}, want {=u64:#x}", bits, op, lane, a, b, g, want);
+                    fail += 1;
+                }
+            }
+        }
+        let any = x.iter().any(|&b| b != 0) as u32;
+        let all = |bits: u32| lanes_of(x, bits).all(|l| l != 0) as u32;
+        for (k, want) in [any, all(8), all(16), all(32), all(64)].into_iter().enumerate() {
+            let got = u32::from_le_bytes(m[24576 + 4 * k..24580 + 4 * k].try_into().unwrap());
+            cmp_checks += 1;
+            if got != want {
+                error!("simdtest FAIL any/all_true {}: got {}, want {}", k, got, want);
+                fail += 1;
+            }
+        }
+    }
+    info!("simdtest: {} compare/min/max/saturate lane checks done", cmp_checks);
 
     const REPS: u32 = 100;
     let t0 = DWT::cycle_count();
