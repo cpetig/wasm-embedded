@@ -197,6 +197,67 @@ fn lanes_of(v: &[u8], bits: u32) -> impl Iterator<Item = u64> + '_ {
     v.chunks(n).map(|c| c.iter().rev().fold(0u64, |acc, &x| (acc << 8) | u64::from(x)))
 }
 
+/// The operations of the `float` export, in order.
+const FLOAT_OPS: [&str; 21] = [
+    "f32x4.add", "f32x4.sub", "f32x4.mul", "f32x4.div", "f32x4.min", "f32x4.max", "f32x4.pmin",
+    "f32x4.pmax", "f32x4.neg", "f32x4.abs", "f32x4.sqrt", "f32x4.eq", "f32x4.ne", "f32x4.lt",
+    "f32x4.le", "f32x4.gt", "f32x4.ge", "f32x4.convert_i32x4_s", "f32x4.convert_i32x4_u",
+    "i32x4.trunc_sat_f32x4_s", "i32x4.trunc_sat_f32x4_u",
+];
+
+/// The FPU's square root (correctly rounded; `f32::sqrt` needs std).
+fn vsqrt(x: f32) -> f32 {
+    let r: f32;
+    // SAFETY: a register-only FPU instruction.
+    unsafe { core::arch::asm!("vsqrt.f32 {r}, {x}", r = out(sreg) r, x = in(sreg) x, options(pure, nomem, nostack)) };
+    r
+}
+
+/// Wasm `fmin` / `fmax`: NaN if either input is NaN, -0 < +0.
+fn wasm_minmax(a: f32, b: f32, max: bool) -> f32 {
+    if a.is_nan() || b.is_nan() {
+        f32::NAN
+    } else if a == b {
+        let (a_neg, b_neg) = (a.is_sign_negative(), b.is_sign_negative());
+        if (a_neg && !max) || (!a_neg && max) || a_neg == b_neg { a } else { b }
+    } else if (a < b) != max {
+        a
+    } else {
+        b
+    }
+}
+
+/// One lane of a `float` op: Ok(bits) for an exact result, Err(()) when any NaN is right.
+fn float_lane(op: &str, xb: u32, yb: u32) -> Result<u32, ()> {
+    let (x, y) = (f32::from_bits(xb), f32::from_bits(yb));
+    let f = |v: f32| if v.is_nan() { Err(()) } else { Ok(v.to_bits()) };
+    let m = |c: bool| Ok(if c { u32::MAX } else { 0 });
+    match op {
+        "f32x4.add" => f(x + y),
+        "f32x4.sub" => f(x - y),
+        "f32x4.mul" => f(x * y),
+        "f32x4.div" => f(x / y),
+        "f32x4.min" => f(wasm_minmax(x, y, false)),
+        "f32x4.max" => f(wasm_minmax(x, y, true)),
+        "f32x4.pmin" => Ok(if y < x { yb } else { xb }),
+        "f32x4.pmax" => Ok(if x < y { yb } else { xb }),
+        "f32x4.neg" => Ok(xb ^ 0x8000_0000),
+        "f32x4.abs" => Ok(xb & 0x7fff_ffff),
+        "f32x4.sqrt" => f(vsqrt(x)),
+        "f32x4.eq" => m(x == y),
+        "f32x4.ne" => m(x != y),
+        "f32x4.lt" => m(x < y),
+        "f32x4.le" => m(x <= y),
+        "f32x4.gt" => m(x > y),
+        "f32x4.ge" => m(x >= y),
+        "f32x4.convert_i32x4_s" => Ok((xb as i32 as f32).to_bits()),
+        "f32x4.convert_i32x4_u" => Ok((xb as f32).to_bits()),
+        "i32x4.trunc_sat_f32x4_s" => Ok(x as i32 as u32),
+        "i32x4.trunc_sat_f32x4_u" => Ok(x as u32),
+        _ => unreachable!(),
+    }
+}
+
 /// The operations of the `arith` export, in order (`#c`: by the constant `c`).
 const ARITH_OPS: [&str; 68] = [
     "i16x8.mul",
@@ -378,6 +439,7 @@ fn run_inner() {
     let cmp = inst.get_typed_func::<(), ()>(&mut store, "cmp").unwrap();
     let bits = inst.get_typed_func::<u32, ()>(&mut store, "bits").unwrap();
     let arith = inst.get_typed_func::<u32, ()>(&mut store, "arith").unwrap();
+    let float = inst.get_typed_func::<(), ()>(&mut store, "float").unwrap();
 
     // Pseudo-random inputs (xorshift32).
     let mut s = 0x1234_5678u32;
@@ -622,6 +684,50 @@ fn run_inner() {
         }
     }
     info!("simdtest: {} integer arithmetic/shift/extend checks done", arith_checks);
+
+    // f32x4 arithmetic, compares and conversions on a mix of random and special values
+    // (zeros, infinities, NaNs, subnormals, integer-conversion limits).
+    const SPECIAL: [u32; 16] = [
+        0x0000_0000, 0x8000_0000, 0x3f80_0000, 0xbf80_0000, 0x7f80_0000, 0xff80_0000, 0x7fc0_0000,
+        0xffc0_0001, 0x0000_0001, 0x807f_ffff, 0x4f00_0000, 0xcf00_0000, 0x4f80_0000, 0x4effffff,
+        0x7f7f_ffff, 0x3eaa_aaab,
+    ];
+    let mut float_checks = 0u32;
+    for round in 0..500u32 {
+        {
+            let m = mem.data_mut(&mut store);
+            for i in 0..8 {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                let v = match (round + i as u32) % 3 {
+                    0 => SPECIAL[(s >> 4) as usize % 16],
+                    1 => s & 0xc7ff_ffff | 0x3800_0000, // moderate exponents
+                    _ => s,
+                };
+                m[20000 + 4 * i..20004 + 4 * i].copy_from_slice(&v.to_le_bytes());
+            }
+        }
+        float.call(&mut store, ()).unwrap();
+        let m = mem.data(&store);
+        let word = |a: usize| u32::from_le_bytes(m[a..a + 4].try_into().unwrap());
+        for (k, op) in FLOAT_OPS.iter().enumerate() {
+            for l in 0..4 {
+                let (xb, yb) = (word(20000 + 4 * l), word(20016 + 4 * l));
+                let got = word(36864 + 16 * k + 4 * l);
+                float_checks += 1;
+                let ok = match float_lane(op, xb, yb) {
+                    Ok(want) => got == want,
+                    Err(()) => f32::from_bits(got).is_nan(),
+                };
+                if !ok {
+                    error!("simdtest FAIL {} lane {}: x {=u32:#x} y {=u32:#x} got {=u32:#x}, want {}", op, l, xb, yb, got, float_lane(op, xb, yb).ok());
+                    fail += 1;
+                }
+            }
+        }
+    }
+    info!("simdtest: {} f32x4 lane checks done", float_checks);
 
     const REPS: u32 = 100;
     let t0 = DWT::cycle_count();
