@@ -258,6 +258,113 @@ fn float_lane(op: &str, xb: u32, yb: u32) -> Result<u32, ()> {
     }
 }
 
+/// The operations of the `double` export, in order.
+const DOUBLE_OPS: [&str; 23] = [
+    "f64x2.add", "f64x2.sub", "f64x2.mul", "f64x2.div", "f64x2.min", "f64x2.max", "f64x2.pmin",
+    "f64x2.pmax", "f64x2.neg", "f64x2.abs", "f64x2.sqrt", "f64x2.eq", "f64x2.ne", "f64x2.lt",
+    "f64x2.le", "f64x2.gt", "f64x2.ge", "f64x2.convert_low_i32x4_s", "f64x2.convert_low_i32x4_u",
+    "f64x2.promote_low_f32x4", "f32x4.demote_f64x2_zero", "i32x4.trunc_sat_f64x2_s_zero",
+    "i32x4.trunc_sat_f64x2_u_zero",
+];
+
+/// Wasm `fmin` / `fmax` on `f64`.
+fn wasm_minmax64(a: f64, b: f64, max: bool) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a == b {
+        if a.is_sign_negative() != max { a } else { b }
+    } else if (a < b) != max {
+        a
+    } else {
+        b
+    }
+}
+
+/// Whether `got` is the correctly rounded square root of `x`: checked with
+/// the neighbouring doubles, as core has no `f64::sqrt`.
+fn is_sqrt64(x: f64, got: f64) -> bool {
+    if x.is_nan() || x < 0.0 {
+        return got.is_nan();
+    }
+    if x == 0.0 || x.is_infinite() {
+        return got.to_bits() == x.to_bits();
+    }
+    // r is right iff r^2 is the closest of r^2, prev(r)^2, next(r)^2 to x,
+    // judged with an exact two-product (Dekker) error term.
+    let err = |r: f64| {
+        let p = r * r;
+        let e = mul_err(r, r, p); // r*r = p + e exactly
+        let d = ((p - x) + e).abs();
+        if d.is_nan() { f64::INFINITY } else { d } // r * r overflowed
+    };
+    let (lo, hi) = (f64::from_bits(got.to_bits() - 1), f64::from_bits(got.to_bits() + 1));
+    err(got) <= err(lo) && err(got) <= err(hi)
+}
+
+/// The rounding error of `p = a * b` (Dekker, no FMA).
+fn mul_err(a: f64, b: f64, p: f64) -> f64 {
+    let split = |v: f64| {
+        let c = v * 134217729.0;
+        let hi = c - (c - v);
+        (hi, v - hi)
+    };
+    let ((ah, al), (bh, bl)) = (split(a), split(b));
+    ((ah * bh - p) + ah * bl + al * bh) + al * bl
+}
+
+/// The 16 result bytes of a `double` op on the lanes of `x` and `y`,
+/// or None for the lanes where any NaN is right (as a bit mask of lanes).
+fn double_ref(op: &str, x: &[u8], y: &[u8]) -> ([u8; 16], u8) {
+    let d = |b: &[u8], i: usize| f64::from_le_bytes(b[8 * i..8 * i + 8].try_into().unwrap());
+    let w = |b: &[u8], i: usize| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
+    let mut out = [0u8; 16];
+    let mut nan_ok = 0u8;
+    for i in 0..2 {
+        let (a, b) = (d(x, i), d(y, i));
+        let lane64: Option<u64> = match op {
+            "f64x2.add" => Some((a + b).to_bits()),
+            "f64x2.sub" => Some((a - b).to_bits()),
+            "f64x2.mul" => Some((a * b).to_bits()),
+            "f64x2.div" => Some((a / b).to_bits()),
+            "f64x2.min" => Some(wasm_minmax64(a, b, false).to_bits()),
+            "f64x2.max" => Some(wasm_minmax64(a, b, true).to_bits()),
+            "f64x2.pmin" => Some(if b < a { b } else { a }.to_bits()),
+            "f64x2.pmax" => Some(if a < b { b } else { a }.to_bits()),
+            "f64x2.neg" => Some(a.to_bits() ^ (1 << 63)),
+            "f64x2.abs" => Some(a.to_bits() & !(1 << 63)),
+            "f64x2.sqrt" => Some(a.to_bits()), // checked separately
+            "f64x2.eq" => Some(if a == b { u64::MAX } else { 0 }),
+            "f64x2.ne" => Some(if a != b { u64::MAX } else { 0 }),
+            "f64x2.lt" => Some(if a < b { u64::MAX } else { 0 }),
+            "f64x2.le" => Some(if a <= b { u64::MAX } else { 0 }),
+            "f64x2.gt" => Some(if a > b { u64::MAX } else { 0 }),
+            "f64x2.ge" => Some(if a >= b { u64::MAX } else { 0 }),
+            "f64x2.convert_low_i32x4_s" => Some((w(x, i) as i32 as f64).to_bits()),
+            "f64x2.convert_low_i32x4_u" => Some((w(x, i) as f64).to_bits()),
+            "f64x2.promote_low_f32x4" => Some((f32::from_bits(w(x, i)) as f64).to_bits()),
+            _ => None,
+        };
+        if let Some(v) = lane64 {
+            if f64::from_bits(v).is_nan() && !matches!(op, "f64x2.neg" | "f64x2.abs" | "f64x2.pmin" | "f64x2.pmax") {
+                nan_ok |= 1 << i;
+            }
+            out[8 * i..8 * i + 8].copy_from_slice(&v.to_le_bytes());
+            continue;
+        }
+        let lane32: u32 = match op {
+            "f32x4.demote_f64x2_zero" => (a as f32).to_bits(),
+            "i32x4.trunc_sat_f64x2_s_zero" => a as i32 as u32,
+            "i32x4.trunc_sat_f64x2_u_zero" => a as u32,
+            _ => unreachable!(),
+        };
+        if f32::from_bits(lane32).is_nan() && op.starts_with("f32x4") {
+            nan_ok |= 1 << i;
+        }
+        out[4 * i..4 * i + 4].copy_from_slice(&lane32.to_le_bytes());
+    }
+    (out, nan_ok)
+}
+
 /// The operations of the `arith` export, in order (`#c`: by the constant `c`).
 const ARITH_OPS: [&str; 68] = [
     "i16x8.mul",
@@ -440,6 +547,7 @@ fn run_inner() {
     let bits = inst.get_typed_func::<u32, ()>(&mut store, "bits").unwrap();
     let arith = inst.get_typed_func::<u32, ()>(&mut store, "arith").unwrap();
     let float = inst.get_typed_func::<(), ()>(&mut store, "float").unwrap();
+    let double = inst.get_typed_func::<(), ()>(&mut store, "double").unwrap();
 
     // Pseudo-random inputs (xorshift32).
     let mut s = 0x1234_5678u32;
@@ -728,6 +836,68 @@ fn run_inner() {
         }
     }
     info!("simdtest: {} f32x4 lane checks done", float_checks);
+
+    // f64x2 (lane-wise through the Wasmtime f64 builtins on this single-precision FPU).
+    const SPECIAL64: [u64; 16] = [
+        0, 1 << 63, 0x3ff0_0000_0000_0000, 0xbff0_0000_0000_0000, 0x7ff0_0000_0000_0000,
+        0xfff0_0000_0000_0000, 0x7ff8_0000_0000_0000, 0xfff8_0000_0000_0001, 1,
+        0x800f_ffff_ffff_ffff, 0x41e0_0000_0000_0000, 0xc1e0_0000_0020_0000, 0x41ef_ffff_ffe0_0000,
+        0x41f0_0000_0000_0000, 0x7fef_ffff_ffff_ffff, 0x3fd5_5555_5555_5555,
+    ];
+    let mut double_checks = 0u32;
+    for round in 0..500u32 {
+        {
+            let m = mem.data_mut(&mut store);
+            for i in 0..4 {
+                let mut r = || {
+                    s ^= s << 13;
+                    s ^= s >> 17;
+                    s ^= s << 5;
+                    s
+                };
+                let v = match (round + i as u32) % 4 {
+                    0 => SPECIAL64[(r() >> 4) as usize % 16],
+                    1 => (u64::from(r()) << 32 | u64::from(r())) & 0xc0ff_ffff_ffff_ffff | 0x3800_0000_0000_0000,
+                    2 => f64::from(f32::from_bits(r())).to_bits(), // exactly demotable
+                    _ => u64::from(r()) << 32 | u64::from(r()),
+                };
+                m[20000 + 8 * i..20008 + 8 * i].copy_from_slice(&v.to_le_bytes());
+            }
+        }
+        double.call(&mut store, ()).unwrap();
+        let m = mem.data(&store);
+        let (x, y) = (&m[20000..20016], &m[20016..20032]);
+        for (k, op) in DOUBLE_OPS.iter().enumerate() {
+            let got = &m[40960 + 16 * k..40976 + 16 * k];
+            double_checks += 1;
+            let ok = if *op == "f64x2.sqrt" {
+                (0..2).all(|i| {
+                    let f = |b: &[u8]| f64::from_le_bytes(b[8 * i..8 * i + 8].try_into().unwrap());
+                    is_sqrt64(f(x), f(got))
+                })
+            } else {
+                let (want, nan_ok) = double_ref(op, x, y);
+                let lane = if op.starts_with("f64x2") { 8 } else { 4 };
+                (0..16 / lane).all(|i| {
+                    let (g, w) = (&got[lane * i..lane * (i + 1)], &want[lane * i..lane * (i + 1)]);
+                    if nan_ok & (1 << i) != 0 {
+                        if lane == 8 {
+                            f64::from_le_bytes(g.try_into().unwrap()).is_nan()
+                        } else {
+                            f32::from_le_bytes(g.try_into().unwrap()).is_nan()
+                        }
+                    } else {
+                        g == w
+                    }
+                })
+            };
+            if !ok {
+                error!("simdtest FAIL {}: x {=[u8]:x} y {=[u8]:x} got {=[u8]:x}, want {=[u8]:x}", op, x, y, got, double_ref(op, x, y).0[..]);
+                fail += 1;
+            }
+        }
+    }
+    info!("simdtest: {} f64x2 vector checks done", double_checks);
 
     const REPS: u32 = 100;
     let t0 = DWT::cycle_count();
